@@ -32,7 +32,7 @@ To test a full sign-in, use the bridge against try.safecac.com as the README sho
 - Keep each pull request to one change, with tests for what it fixes or adds.
 - CI must pass: build and tests on Linux, Windows and macOS, clippy with warnings as errors, and rustfmt.
 - Cryptography changes need a reference to the standard they implement (FIPS 203, FIPS 204, SP 800-73, SP 800-78) and test vectors where the standard has them.
-- Don't add dependencies lightly. Each one becomes part of what people trust with their keys, and its license must be on the list in `about.toml`. After changing dependencies, regenerate the license report: `cargo install cargo-about --version 0.9.3 --features cli --locked`, then `cargo about generate --workspace --locked about.hbs -o THIRD-PARTY-LICENSES.md`.
+- Don't add dependencies lightly. Each one becomes part of what people trust with their keys, and its license must be on the list in `about.toml`; CI checks every dependency against it. Each release regenerates THIRD-PARTY-LICENSES.md, and CI's "third-party-licenses" artifact has a current copy to commit.
 - Write documentation in plain, short sentences.
 
 ## Sign your work

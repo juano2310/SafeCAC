@@ -181,10 +181,16 @@ pub fn empty_reader() -> SocketAddr {
 }
 
 pub fn library_path() -> PathBuf {
-    // tests run from target/<profile>/deps; the cdylib is in target/<profile>.
+    // The cdylib is in target/<profile>. Tests run from target/<profile>/deps,
+    // or, with Cargo's newer build directory layout, from
+    // target/<profile>/build/<package>/<hash>: look in each folder above.
     let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().unwrap().parent().unwrap();
-    dir.join(libloading::library_filename("pqpkcs11"))
+    let name = libloading::library_filename("pqpkcs11");
+    exe.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| exe.parent().unwrap().parent().unwrap().join(&name))
 }
 
 /// The module, loaded once for the process and never unloaded.

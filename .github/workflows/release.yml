@@ -73,8 +73,27 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  # The third-party license report, generated fresh for the release: each
+  # crate's own license file, with its copyright lines. Every archive and
+  # installer includes it.
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install --locked cargo-about --version 0.9.3 --features cli
+      - run: cargo about generate --workspace --locked --fail about.hbs -o THIRD-PARTY-LICENSES.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: THIRD-PARTY-LICENSES.md
+          if-no-files-found: error
+          retention-days: 7
+
   build:
-    needs: [version, test]
+    needs: [version, test, licenses]
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +123,10 @@ jobs:
           packages=(-p pqpiv-sim -p pqbridge -p pqpki -p pqpkcs11)
           if [ "$RUNNER_OS" = Windows ]; then packages+=(-p pqksp); fi
           cargo build --release --locked "${packages[@]}"
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: .
       - name: Package
         id: package
         shell: bash
@@ -173,6 +196,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
+          # The platforms' archives and the driver; not the license report,
+          # which is inside each archive already.
+          pattern: "*-*"
           merge-multiple: true
       - name: Checksums and notes
         shell: bash

@@ -1,0 +1,20 @@
+[package]
+name = "pqpiv-soft"
+description = "Software cryptography backend for pqpiv-core: ML-DSA-87, ML-KEM-1024, ECC P-256/P-384, RSA 2048/3072 and AES-256 from RustCrypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pqpiv-core.workspace = true
+ml-dsa.workspace = true
+ml-kem.workspace = true
+aes.workspace = true
+des.workspace = true
+getrandom.workspace = true
+p256.workspace = true
+p384.workspace = true
+rsa = { workspace = true, features = ["hazmat"] }
+rand.workspace = true
+sha2.workspace = true

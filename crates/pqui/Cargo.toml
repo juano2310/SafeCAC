@@ -1,0 +1,9 @@
+[package]
+name = "pqui"
+description = "The demo's screens in the Fox One design system: its stylesheets, and helpers for the bridge and identity provider pages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/juano2310/SafeCAC/security/advisories/new
+    about: Please report security problems privately, not in an issue.
+  - name: Pilots and commercial questions
+    url: https://safecac.com
+    about: The identity provider, card management and SafeCAC hardware.

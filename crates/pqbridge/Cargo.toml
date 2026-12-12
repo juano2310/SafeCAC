@@ -1,0 +1,37 @@
+[package]
+name = "pqbridge"
+description = "SafeCAC bridge: lets a browser sign in with the card by doing the post-quantum TLS 1.3 handshake the browser cannot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["pcsc"]
+# Cards in PC/SC readers (--reader). Needs the system's PC/SC library
+# (libpcsclite on Linux). The hosted service depends on this crate without it.
+pcsc = ["pqpiv-host/pcsc"]
+
+[dependencies]
+pqpiv-core.workspace = true
+pqpiv-host.workspace = true
+pqpki.workspace = true
+pqtls.workspace = true
+pqui.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+axum.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+serde.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+time.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+webpki-roots.workspace = true
+serde_json.workspace = true
+base64.workspace = true

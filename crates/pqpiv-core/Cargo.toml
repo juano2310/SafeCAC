@@ -1,0 +1,9 @@
+[package]
+name = "pqpiv-core"
+description = "no_std post-quantum PIV card application: APDU handling, PIN, key slots, ML-DSA-87 and ML-KEM-1024 operations behind traits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

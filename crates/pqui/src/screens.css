@@ -1,0 +1,170 @@
+/* SafeCAC demo screens: layout on top of Fox One's tokens and components. */
+
+/* The design's "working" colour: green, as on Fox One's reference sheet. */
+:root { --fox-ok: #9bd58b; }
+
+html { background: var(--fox-bg); }
+
+/* The wordmark: the SafeCAC lockup, 28 high, the name outlined in Bai Jamjuree Bold, CAC in the accent.
+   Fox One sets wordmarks in capitals; SafeCAC keeps its mixed case. */
+.fox-wordmark svg { height: 28px; width: auto; display: block; flex: none; }
+
+/* The accent: Fox One's orange, on filled buttons, with dark lettering. */
+.fox { --fox-accent: #ff6a3d; }
+.fox-button--filled, .fox-button--filled:hover, .fox-button--filled:active { background: var(--fox-accent); border-color: var(--fox-accent); color: var(--fox-bg); }
+.fox { min-height: 100vh; display: flex; flex-direction: column; }
+.pq-screen { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: var(--fox-space-7); }
+
+/* The headline block: one headline, an optional line under it. */
+.pq-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fox-space-3); max-width: calc(var(--fox-measure) + 2 * var(--fox-space-5)); padding: var(--fox-space-7) var(--fox-space-5) var(--fox-space-6); }
+.pq-head .fox-display, .pq-head .fox-title { overflow-wrap: anywhere; }
+.pq-head p { margin: 0; color: var(--fox-muted); }
+@media (min-width: 900px) { .pq-head .fox-display { font-size: 56px; letter-spacing: -0.03em; } }
+
+/* A section: label over a rule, then rows closed by rules. */
+.pq-section { padding-top: var(--fox-space-5); }
+.pq-section .fox-section-label { margin: 0; }
+.pq-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fox-space-1) var(--fox-space-5); padding: var(--fox-space-4) var(--fox-space-5); border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-row__label { flex: 0 0 184px; color: var(--fox-muted); }
+.pq-row__value { flex: 1 1 260px; min-width: 0; font-family: var(--font-mono); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* An input, then the alert line if any, then the actions under a rule. */
+.pq-field { display: flex; flex-direction: column; gap: var(--fox-space-3); max-width: calc(var(--fox-measure) + 2 * var(--fox-space-5)); padding: var(--fox-space-6) var(--fox-space-5) var(--fox-space-5); }
+.pq-field .fox-label { color: var(--fox-muted); }
+.pq-actions { display: flex; gap: var(--fox-space-3); padding: var(--fox-space-5); border-top: var(--fox-hairline) solid var(--fox-line); }
+.pq-actions .fox-button { flex: 1 1 0; max-width: 336px; }
+.pq-progress { max-width: calc(var(--fox-measure) + 2 * var(--fox-space-5)); padding: var(--fox-space-5); }
+
+/* Body text and commands under a section, and buttons that are links. */
+.pq-prose { max-width: calc(var(--fox-measure) + 2 * var(--fox-space-5)); margin: 0; padding: var(--fox-space-4) var(--fox-space-5) 0; }
+.pq-code { margin: var(--fox-space-4) 0 0; padding: var(--fox-space-4) var(--fox-space-5); border-top: var(--fox-hairline) solid var(--fox-line); border-bottom: var(--fox-hairline) solid var(--fox-line); font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fox-text); }
+a.fox-button { text-decoration: none; }
+.pq-actions form { display: contents; }
+
+/* A PIN prompt over the screen, the way the operating system shows one for a smart card. The screen
+   behind stays in place, dimmed and inert. The prompt is square and flat like everything else; its
+   title bar takes the raised tone, the one Fox One has. */
+.pq-behind { flex: 1 0 auto; display: flex; flex-direction: column; }
+.pq-modal { position: fixed; inset: 0; z-index: 10; display: flex; padding: var(--fox-space-5); overflow-y: auto; background: color-mix(in srgb, var(--fox-bg) 80%, transparent); }
+.pq-dialog { width: 100%; max-width: 440px; margin: auto; background: var(--fox-bg); border: var(--fox-hairline) solid var(--fox-line); }
+.pq-dialog__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--fox-space-3); height: 40px; padding: 0 var(--fox-space-4); background: var(--fox-surface); border-bottom: var(--fox-hairline) solid var(--fox-line); color: var(--fox-muted); }
+.pq-dialog__head { display: flex; align-items: center; gap: var(--fox-space-4); padding: var(--fox-space-5) var(--fox-space-5) var(--fox-space-4); }
+.pq-dialog__icon { flex: none; display: block; color: var(--fox-text); }
+.pq-dialog__rows { padding: 0 var(--fox-space-5) var(--fox-space-2); }
+.pq-dialog__row { display: flex; align-items: baseline; gap: var(--fox-space-4); padding: var(--fox-space-1) 0; }
+.pq-dialog__row .fox-label { flex: 0 0 40px; color: var(--fox-muted); }
+.pq-dialog__value { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.pq-dialog .pq-field { padding: var(--fox-space-4) var(--fox-space-5); }
+.pq-dialog__hint { margin: 0; padding: 0 var(--fox-space-5) var(--fox-space-4); color: var(--fox-muted); }
+.pq-dialog .pq-actions .fox-button { max-width: none; }
+/* A certificate chooser in a prompt: one row per certificate, the chosen one on the raised tone. The
+   marker is square, like everything but the status dot. */
+.pq-choices { margin: 0; padding: var(--fox-space-3) 0 0; border: 0; min-width: 0; }
+.pq-choices legend { padding: 0 var(--fox-space-5) var(--fox-space-2); color: var(--fox-muted); }
+.pq-dialog--wide { max-width: 520px; }
+.pq-choice { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: baseline; gap: var(--fox-space-1) var(--fox-space-3); padding: var(--fox-space-3) var(--fox-space-5); border-top: var(--fox-hairline) solid var(--fox-line); cursor: pointer; transition: background-color 160ms; }
+.pq-choice:hover, .pq-choice:has(input:checked) { background: var(--fox-surface); }
+.pq-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pq-choice__mark { align-self: center; width: 12px; height: 12px; box-sizing: border-box; border: var(--fox-hairline) solid var(--fox-text); background: var(--fox-bg); }
+.pq-choice input:checked + .pq-choice__mark { background: var(--fox-accent); border-color: var(--fox-accent); }
+.pq-choice input:focus-visible + .pq-choice__mark { outline: var(--fox-hairline) solid var(--fox-text); outline-offset: 3px; }
+.pq-choice__name { min-width: 0; font-family: var(--font-mono); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.pq-choice__detail { grid-column: 2 / -1; color: var(--fox-muted); font-family: var(--font-sans); font-size: 13px; line-height: 1.45; }
+.pq-dialog form > .pq-actions { margin-top: 0; }
+@media (max-width: 480px) { .pq-choice__name, .pq-choice .fox-status { grid-column: 2 / -1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .pq-dialog--new { animation: pq-dialog-in 180ms ease-out; }
+  .pq-modal:has(.pq-dialog--new) { animation: pq-dim-in 180ms ease-out; }
+}
+@keyframes pq-dialog-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pq-dim-in { from { background: transparent; } }
+
+/* The demo app's sign-in screen: the pitch on a hairline grid, beside the sign-in panel. The grid is
+   the hairline rule repeated, at half strength so text holds over it. */
+.pq-screen:has(> .pq-login) { padding-bottom: 0; }
+.pq-login { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); }
+.pq-login__pitch { display: flex; flex-direction: column; justify-content: space-between; gap: var(--fox-space-7); padding: var(--fox-space-7) var(--fox-space-5); border-right: var(--fox-hairline) solid var(--fox-line); background-image: linear-gradient(color-mix(in srgb, var(--fox-line) 50%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--fox-line) 50%, transparent) 1px, transparent 1px); background-size: 72px 72px; background-position: -1px -1px; }
+.pq-login__words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--fox-space-4); max-width: 640px; }
+.pq-login__words .fox-label, .pq-login__words p { margin: 0; color: var(--fox-muted); }
+.pq-login__words .fox-body { font-size: 17px; }
+@media (min-width: 900px) { .pq-login__words .fox-display { font-size: 56px; letter-spacing: -0.03em; } }
+.pq-login__panel { display: flex; align-items: center; justify-content: center; padding: var(--fox-space-7) var(--fox-space-5); }
+.pq-login__form { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: var(--fox-space-5); }
+.pq-login__form .fox-title, .pq-login__form p { margin: 0; }
+.pq-login__form .pq-field { max-width: none; padding: 0; }
+.pq-login__form .fox-field:disabled { border-bottom-color: var(--fox-line); cursor: not-allowed; }
+.pq-login__form .fox-button { width: 100%; }
+.pq-login__form .fox-button svg { flex: none; margin-right: var(--fox-space-3); }
+.pq-login__note { color: var(--fox-muted); }
+.pq-login__note a { color: var(--fox-text); }
+.pq-login__or { display: flex; align-items: center; gap: var(--fox-space-3); color: var(--fox-muted); }
+.pq-login__or::before, .pq-login__or::after { content: ""; flex: 1 1 0; height: var(--fox-hairline); background: var(--fox-line); }
+.pq-login__card { display: flex; flex-direction: column; gap: var(--fox-space-2); }
+
+/* The card on the sign-in screen: the visitor's own, at ID-1 proportions. */
+.pq-card { box-sizing: border-box; width: min(340px, 100%); aspect-ratio: 85.6 / 54; display: flex; flex-direction: column; justify-content: space-between; padding: var(--fox-space-4); border: var(--fox-hairline) solid var(--fox-text); background: var(--fox-bg); }
+.pq-card--none { border-color: var(--fox-faint); color: var(--fox-faint); }
+.pq-card--none svg { opacity: 0.35; }
+.pq-card__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--fox-space-3); }
+.pq-card__top .fox-label, .pq-card__keys { color: var(--fox-muted); }
+.pq-card--none .fox-label { color: var(--fox-faint); }
+.pq-card__holder { font-family: var(--font-mono); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .pq-login { grid-template-columns: minmax(0, 1fr); }
+  .pq-login__pitch { border-right: 0; border-bottom: var(--fox-hairline) solid var(--fox-line); padding: var(--fox-space-6) var(--fox-space-5); }
+  .pq-card { display: none; }
+}
+
+/* The demo app's dashboard. Figures sit in a strip, a tile each. Marks are thin and wear the text
+   inks: colour stays for status. */
+.pq-section-label--tagged { display: flex; align-items: baseline; justify-content: space-between; gap: var(--fox-space-4); }
+.pq-prose + .pq-stats { margin-top: var(--fox-space-5); border-top: var(--fox-hairline) solid var(--fox-line); }
+.pq-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-stat { display: flex; flex-direction: column; gap: var(--fox-space-2); padding: var(--fox-space-4) var(--fox-space-5) var(--fox-space-6); border-right: var(--fox-hairline) solid var(--fox-line); }
+.pq-stat:last-child { border-right: 0; }
+.pq-stat__value { font-family: var(--font-sans); font-size: 40px; line-height: 1.02; font-weight: 500; letter-spacing: -1.2px; font-variant-numeric: tabular-nums; }
+.pq-stat__detail { color: var(--fox-muted); }
+.pq-chart { margin: 0; padding: var(--fox-space-5); border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-chart__title { margin: 0 0 var(--fox-space-6); color: var(--fox-muted); }
+.pq-cols { display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; height: 160px; border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-col { position: relative; flex: 1 1 0; max-width: 24px; min-height: 1px; background: var(--fox-muted); transition: background-color 160ms; }
+.pq-col:hover, .pq-col--peak { background: var(--fox-text); }
+.pq-col b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: var(--fox-space-1); color: var(--fox-text); font-weight: 500; white-space: nowrap; }
+.pq-chart__axis { display: flex; justify-content: space-between; padding-top: var(--fox-space-2); color: var(--fox-muted); }
+.pq-rank__row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 56px; align-items: center; gap: var(--fox-space-2) var(--fox-space-5); padding: var(--fox-space-4) var(--fox-space-5); border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-rank__what { display: flex; flex-direction: column; gap: var(--fox-space-1); min-width: 0; }
+.pq-rank__what .fox-body:last-child { color: var(--fox-muted); }
+.pq-rank__track { height: 6px; background: var(--fox-line); }
+.pq-rank__track span { display: block; height: 100%; background: var(--fox-text); }
+.pq-rank__value { font-family: var(--font-mono); font-size: 14px; line-height: 1.5; text-align: right; font-variant-numeric: tabular-nums; }
+.pq-table { width: 100%; border-collapse: collapse; }
+.pq-table th, .pq-table td { padding: var(--fox-space-4) var(--fox-space-5); border-bottom: var(--fox-hairline) solid var(--fox-line); text-align: left; vertical-align: baseline; }
+.pq-table th { color: var(--fox-muted); font-weight: 500; }
+.pq-table td { font-family: var(--font-mono); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.pq-table .pq-num { text-align: right; font-variant-numeric: tabular-nums; }
+.pq-check { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fox-space-1) var(--fox-space-4); }
+.pq-check .fox-status { flex: none; }
+@media (max-width: 720px) {
+  .pq-rank__row { grid-template-columns: minmax(0, 1fr) 56px; }
+  .pq-rank__track { grid-column: 1 / -1; grid-row: 2; }
+  .pq-table th:nth-child(2), .pq-table td:nth-child(2) { display: none; }
+}
+
+/* The warning over a classical sign-in: the sign and a one-pixel alert rule, never a fill. */
+.pq-warn { display: flex; align-items: flex-start; gap: var(--fox-space-5); margin: var(--fox-space-5); padding: var(--fox-space-5); border: var(--fox-hairline) solid var(--fox-alert); }
+.pq-warn__sign { flex: none; color: var(--fox-alert); }
+.pq-warn__words { display: flex; flex-direction: column; gap: var(--fox-space-2); min-width: 0; max-width: var(--fox-measure); }
+.pq-warn__words p { margin: 0; }
+.pq-warn__kicker { color: var(--fox-alert); }
+.pq-warn__title { margin: 0; overflow-wrap: anywhere; }
+.pq-warn__words .fox-body { color: var(--fox-muted); }
+.pq-stat__value--small { font-size: 28px; letter-spacing: -0.6px; }
+.pq-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); border-bottom: var(--fox-hairline) solid var(--fox-line); }
+.pq-tile { display: flex; flex-direction: column; gap: var(--fox-space-2); padding: var(--fox-space-5); border-right: var(--fox-hairline) solid var(--fox-line); border-top: var(--fox-hairline) solid var(--fox-line); }
+.pq-tile .fox-body { color: var(--fox-muted); }
+@media (max-width: 720px) {
+  .pq-warn { flex-direction: column; gap: var(--fox-space-3); }
+  .pq-tiles { grid-template-columns: minmax(0, 1fr); }
+  .pq-actions { flex-direction: column; }
+  .pq-actions .fox-button, .pq-actions form, .pq-actions form .fox-button { flex: none; width: 100%; }
+}

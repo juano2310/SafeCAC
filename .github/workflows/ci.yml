@@ -1,0 +1,95 @@
+# Every push and pull request: tests, clippy and rustfmt on Linux, and a build
+# on Windows and macOS.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: PC/SC headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
+      - run: cargo fmt --all --check
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p pqksp --features windows-check --all-targets --locked -- -D warnings
+
+  licenses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo-about
+        run: cargo install --locked cargo-about --version 0.9.3 --features cli
+      - name: Every license is accepted and THIRD-PARTY-LICENSES.md is current
+        run: |
+          cargo about generate --workspace --locked about.hbs -o /tmp/licenses.md
+          if ! diff -q THIRD-PARTY-LICENSES.md /tmp/licenses.md >/dev/null; then
+            echo "::error::THIRD-PARTY-LICENSES.md is out of date. Regenerate it (see CONTRIBUTING.md)."
+            exit 1
+          fi
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        shell: bash
+        run: |
+          packages=(-p pqpiv-sim -p pqbridge -p pqpki -p pqpkcs11)
+          if [ "$RUNNER_OS" = Windows ]; then packages+=(-p pqksp); fi
+          cargo build --locked "${packages[@]}"
+
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Every commit is signed off
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for commit in $(git rev-list "$BASE..$HEAD"); do
+            if ! git log -1 --format=%B "$commit" | grep -q '^Signed-off-by: '; then
+              echo "::error::Commit $(git log -1 --format='%h %s' "$commit") has no Signed-off-by line. Use git commit -s (see CONTRIBUTING.md)."
+              missing=1
+            fi
+          done
+          exit $missing

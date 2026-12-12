@@ -1,0 +1,40 @@
+[package]
+name = "pqpki"
+description = "Test PKI for SafeCAC: ML-DSA-87 and ECDSA certificate issuance, chain validation and CAC identity extraction"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["pcsc"]
+# Cards in PC/SC readers, for `pqpki certify`. Needs the system's PC/SC
+# library (libpcsclite on Linux). Crates that depend on pqpki get it without
+# this (see the workspace's Cargo.toml), so the hosted service has no need of it.
+pcsc = ["pqpiv-host/pcsc"]
+
+[dependencies]
+pqpiv-core.workspace = true
+pqpiv-host.workspace = true
+pqpiv-sim.workspace = true
+ml-dsa.workspace = true
+x509-cert.workspace = true
+der.workspace = true
+spki.workspace = true
+pkcs8.workspace = true
+const-oid.workspace = true
+rsa.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+p384 = { workspace = true, features = ["pkcs8"] }
+sha2.workspace = true
+rand.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+hex.workspace = true
+serde.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+pqpiv-soft.workspace = true

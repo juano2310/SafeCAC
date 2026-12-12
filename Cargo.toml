@@ -1,0 +1,77 @@
+[workspace]
+resolver = "2"
+members = ["crates/pqpiv-core", "crates/pqpiv-soft", "crates/pqpiv-host", "crates/pqpiv-sim", "crates/pqpki", "crates/pqtls", "crates/pqui", "crates/pqbridge", "crates/pqpkcs11", "crates/pqksp"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/juano2310/SafeCAC"
+homepage = "https://safecac.com"
+
+[workspace.dependencies]
+pqpiv-core = { path = "crates/pqpiv-core" }
+pqpiv-soft = { path = "crates/pqpiv-soft" }
+pqpiv-host = { path = "crates/pqpiv-host" }
+pqpiv-sim = { path = "crates/pqpiv-sim" }
+pqpki = { path = "crates/pqpki", default-features = false }
+pqtls = { path = "crates/pqtls" }
+# Without its default features (PC/SC), so that a crate can use the bridge as
+# a library without the PC/SC library. The pqbridge binary itself keeps them.
+pqbridge = { path = "crates/pqbridge", default-features = false }
+pqui = { path = "crates/pqui" }
+
+ml-dsa = "0.1"
+ml-kem = "0.3"
+aes = "0.9"
+des = "0.9"
+getrandom = "0.4"
+x509-cert = { version = "0.3", features = ["builder", "pem"] }
+der = { version = "0.8", features = ["alloc", "oid", "pem"] }
+spki = "0.8"
+pkcs8 = { version = "0.11", features = ["pem"] }
+const-oid = "0.10"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+p256 = { version = "0.14", features = ["ecdsa", "ecdh"] }
+p384 = { version = "0.14", features = ["ecdsa", "ecdh"] }
+sha2 = { version = "0.11", features = ["oid"] }
+rand = "0.10"
+signature = "3"
+rustls = { version = "0.23.47", default-features = false, features = ["std", "aws_lc_rs", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time", "signal"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "query", "form", "tokio"] }
+hyper = { version = "1", features = ["http1", "server", "client"] }
+http-body-util = "0.1"
+hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "service"] }
+tower = { version = "0.5", features = ["util"] }
+roxmltree = "0.21"
+miniz_oxide = "0.8"
+pcsc = "2.9"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+webpki-roots = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+toml = "0.9"
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+hex = "0.4"
+serialport = { version = "4", default-features = false }
+cryptoki-sys = "0.5"
+libloading = "0.8"
+zeroize = "1"
+subtle = "2"
+sha1 = "0.11"
+hmac = "0.13"
+windows-sys = "0.61"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

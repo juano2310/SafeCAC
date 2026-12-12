@@ -1,0 +1,75 @@
+[package]
+name = "pqksp"
+description = "SafeCAC key storage provider for Windows CNG: any maker's PIV card, plus SafeCAC's ML-DSA-87 keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# The cdylib is the provider DLL (pqksp.dll) that Windows loads. The rlib
+# serves the setup tool and the tests.
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "pqksp-setup"
+path = "src/bin/pqksp-setup.rs"
+
+[features]
+default = ["pcsc"]
+# PC/SC readers through `pqpiv_host::pcsc`. On by default: the provider
+# finds no cards without it.
+pcsc = ["pqpiv-host/pcsc"]
+# Development aid: when SAFECAC_KSP_SIMULATOR=host:port is set, talk to a
+# pqpiv-sim listening there instead of PC/SC readers.
+simulator = []
+# Type-check and lint the Windows layer on another platform. Only for
+# `cargo check` and `cargo clippy`: it does not link anywhere but Windows.
+windows-check = ["dep:windows-sys"]
+
+[dependencies]
+pqpiv-core.workspace = true
+pqpiv-host.workspace = true
+x509-cert.workspace = true
+der.workspace = true
+const-oid.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+zeroize.workspace = true
+rsa.workspace = true
+p256.workspace = true
+p384.workspace = true
+ml-dsa.workspace = true
+getrandom.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+hex.workspace = true
+windows-sys = { workspace = true, optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+] }
+
+[dev-dependencies]
+pqpiv-soft.workspace = true
+pqpiv-sim.workspace = true
+pqpki.workspace = true
+rand.workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "pqtls"
+description = "rustls glue for SafeCAC: ML-DSA-87 and card-held classical signers, verifiers, CNSA 2.0 TLS 1.3 settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pqpki.workspace = true
+pqpiv-soft.workspace = true
+rustls.workspace = true
+getrandom.workspace = true
+rsa.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pqpiv-core.workspace = true
+pqpiv-host.workspace = true
+p384.workspace = true
+sha2.workspace = true

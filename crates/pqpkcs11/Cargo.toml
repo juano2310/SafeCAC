@@ -1,0 +1,41 @@
+[package]
+name = "pqpkcs11"
+description = "PKCS #11 3.2 module for PIV cards: the classical slots of any maker's card and SafeCAC's ML-DSA-87 and ML-KEM-1024 slots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["pcsc"]
+# Real card readers through PC/SC (pqpiv_host::pcsc). On by default: a
+# module without it finds no readers.
+pcsc = ["pqpiv-host/pcsc"]
+# Honour PQPKCS11_TEST_READERS (simulated cards over vpcd) in release builds
+# too. Debug builds always do.
+test-readers = []
+
+[dependencies]
+pqpiv-core.workspace = true
+pqpiv-host.workspace = true
+pqpiv-soft.workspace = true
+cryptoki-sys.workspace = true
+x509-cert.workspace = true
+der.workspace = true
+ml-dsa.workspace = true
+p256.workspace = true
+p384.workspace = true
+rsa = { workspace = true, features = ["hazmat"] }
+sha1.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+libloading.workspace = true
+pqpki.workspace = true
+rand.workspace = true

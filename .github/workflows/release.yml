@@ -1,0 +1,231 @@
+# Builds the SafeCAC tools and installers for Linux, Windows and macOS and
+# publishes them as a GitHub release. The installers keep the same names in
+# every release, so
+#   https://github.com/juano2310/SafeCAC/releases/latest/download/<name>
+# always downloads the newest (try.safecac.com/download links there).
+#
+# Start a release either way:
+#   - Actions > Release > Run workflow. Leave the version empty for
+#     v0.1.<run number>, or type one such as v0.2.0.
+#   - Push a tag: git tag v0.2.0 && git push origin v0.2.0
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as v0.2.0. Empty means v0.1.<run number>."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        shell: bash
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT" ]; then
+            tag="$INPUT"
+          else
+            tag="v0.1.$GITHUB_RUN_NUMBER"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The version must look like v1.2.3, not '$tag'"
+            exit 1
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "Release $tag from $GITHUB_SHA" >>"$GITHUB_STEP_SUMMARY"
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: PC/SC headers, OpenSC and OpenSSH for the tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev opensc openssh-client
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  build:
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: macos-latest
+            platform: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: PC/SC headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
+      - name: Build
+        shell: bash
+        run: |
+          packages=(-p pqpiv-sim -p pqbridge -p pqpki -p pqpkcs11)
+          if [ "$RUNNER_OS" = Windows ]; then packages+=(-p pqksp); fi
+          cargo build --release --locked "${packages[@]}"
+      - name: Package
+        id: package
+        shell: bash
+        run: echo "file=$(bash scripts/package_release.sh '${{ needs.version.outputs.tag }}' '${{ matrix.platform }}')" >>"$GITHUB_OUTPUT"
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || choco install innosetup -y --no-progress >/dev/null
+          echo "ISCC=$iscc" >>"$GITHUB_ENV"
+      - name: Installer
+        id: installer
+        shell: bash
+        run: echo "file=$(bash scripts/build_installer.sh '${{ needs.version.outputs.tag }}' '${{ matrix.platform }}')" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            ${{ steps.package.outputs.file }}
+            ${{ steps.installer.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # The macOS token driver has not been built before this workflow. It runs
+  # beside the release and never holds it back: if it fails, the release goes
+  # out without it and the log shows why.
+  macos-driver:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: PIVKit tests
+        working-directory: platform/macos/PIVKit
+        run: swift test
+      - name: Build the token driver, unsigned
+        working-directory: platform/macos
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project SafeCAC.xcodeproj -scheme SafeCACTokenApp -configuration Release \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package
+        working-directory: platform/macos
+        run: |
+          mkdir -p ../../dist
+          ditto -c -k --keepParent build/Build/Products/Release/SafeCAC.app \
+            "../../dist/safecac-${{ needs.version.outputs.tag }}-macos-token-driver-unsigned.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-token-driver
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [version, build, macos-driver]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and notes
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          DRIVER: ${{ needs.macos-driver.result }}
+        run: |
+          cd dist
+          sha256sum safecac-* safecac_* SafeCAC-* >SHA256SUMS.txt
+          cd ..
+          previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)"
+          {
+            echo "SafeCAC $TAG. The binaries and installers are not code-signed yet: Windows SmartScreen and macOS Gatekeeper ask before running them."
+            echo
+            echo "| File | What it is |"
+            echo "|---|---|"
+            echo "| \`safecac-$TAG-linux-x86_64.tar.gz\` | Simulator, bridge, PKI tools and the PKCS #11 module (\`libpqpkcs11.so\`) |"
+            echo "| \`safecac-$TAG-windows-x86_64.zip\` | The same tools, \`pqpkcs11.dll\`, and the CNG key storage provider (\`pqksp.dll\`, \`pqksp-setup.exe\`) |"
+            echo "| \`safecac-$TAG-macos-arm64.tar.gz\` | The same tools and \`libpqpkcs11.dylib\` |"
+            echo "| \`SafeCAC-Setup-windows-x64.exe\` | Windows installer: the bridge, the PKCS #11 module and the key storage provider, registered |"
+            echo "| \`SafeCAC-macos-arm64.pkg\` | macOS installer: the bridge and the PKCS #11 module in /usr/local |"
+            echo "| \`safecac_amd64.deb\` | Debian and Ubuntu package: the bridge and the PKCS #11 module |"
+            if [ "$DRIVER" = success ]; then
+              echo "| \`safecac-$TAG-macos-token-driver-unsigned.zip\` | The CryptoTokenKit token driver app, unsigned |"
+            fi
+            echo "| \`SHA256SUMS.txt\` | Checksums |"
+            echo
+            echo "Every archive and installer includes LICENSE, NOTICE and THIRD-PARTY-LICENSES.md."
+            echo
+            if [ "$DRIVER" != success ]; then
+              echo "The macOS token driver did not build this time; see the workflow log."
+              echo
+            fi
+            echo "Each archive has a README.txt and the guides in docs/."
+            echo
+            echo "## Changes"
+            if [ -n "$previous" ]; then
+              git log --no-merges --format='- %s' "$previous..$GITHUB_SHA"
+            else
+              git log --no-merges --format='- %s' -30 "$GITHUB_SHA"
+            fi
+          } >notes.md
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file notes.md --latest
+          else
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
+              --title "SafeCAC $TAG" --notes-file notes.md --latest
+          fi
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >>"$GITHUB_STEP_SUMMARY"

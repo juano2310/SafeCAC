@@ -1,0 +1,25 @@
+[package]
+name = "pqpiv-host"
+description = "Host side of the PQ-PIV card: transports (in-process, vpcd-framed TCP, PC/SC) and a PIV client for any maker's card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# PC/SC readers (pqpiv_host::pcsc). Off by default: it links the system's
+# PC/SC library (libpcsclite on Linux), which the hosted service has not got.
+pcsc = ["dep:pcsc"]
+
+[dependencies]
+pqpiv-core.workspace = true
+pqpiv-soft.workspace = true
+thiserror.workspace = true
+miniz_oxide.workspace = true
+pcsc = { workspace = true, optional = true }
+
+[dev-dependencies]
+p384.workspace = true
+rsa.workspace = true
+sha2.workspace = true
+rand.workspace = true

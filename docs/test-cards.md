@@ -1,6 +1,6 @@
 # Test cards
 
-Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrive in December 2026, and nothing here has run on them yet.
+Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrived in December 2026. Of what follows, only the PIVKey without a certificate has been tried on a real card.
 
 ## Trying a test card
 
@@ -40,11 +40,7 @@ It needs the card's management key (9B) and tries it once, because cards count w
 Taglio's support pages give the defaults: user PIN `000000` and an Admin Key of 48 zeros, a Triple DES key ([PIVKey Tool Commands](https://pivkey.zendesk.com/hc/en-us/articles/203862175-PIVKey-Tool-Commands)). Wrong Admin Keys block the card, so keep the default on test cards, as Taglio advises. The C915 does RSA 2048 only, with no ECC.
 
 - **With the device certificate.** Taglio's [admin kit](https://pivkey.zendesk.com/hc/en-us/articles/203863995-PIVKey-Admin-Installer) includes the CA root certificates for the certificate that comes on the card. Its PIN is `000000`. Taglio lists a newer admin kit for the C915 on its [support site](https://pivkey.zendesk.com/hc/en-us/categories/200284639-PIVKey-Technical-Support).
-- **Without one.** Give it a key and certificate in 9A with the default Admin Key, PIN `000000`. RSA 2048 and Triple DES are `pqpki certify`'s defaults:
-
-  ```
-  cargo run -p pqpki -- certify --reader auto --management-key 000000000000000000000000000000000000000000000000
-  ```
+- **Without one.** `pqpki certify` cannot give it one. The card will not start management key authentication on 9B under any PIV algorithm (03, 00, 08, 0A and 0C all get 6A86), so its Admin Key is out of reach of standard PIV commands; Taglio's own Windows tools load its certificates. `pqpki certify` finds this out without sending a key, so no try is spent. For a blank card that SafeCAC can certify, use a J3R180.
 
 ## NXP J3R180 with OpenFIPS201
 

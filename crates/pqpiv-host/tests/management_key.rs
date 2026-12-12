@@ -191,3 +191,63 @@ fn keys_are_built_from_their_length_and_never_printed() {
     assert_eq!(ManagementKey::new(0x07, &[0; 24]), None);
     assert_eq!(format!("{:?}", tdes(0x42)), "ManagementKey(3DES)");
 }
+
+/// A scripted card that knows Triple DES only by SP 800-78's earlier
+/// identifier, 00, as some older cards do: it refuses 03 with 6A86.
+struct LegacyCard(ScriptedCard);
+
+impl Transport for &mut LegacyCard {
+    fn transmit(&mut self, command: &[u8]) -> io::Result<Vec<u8>> {
+        let mut command = command.to_vec();
+        if command[1] == 0x87 {
+            match command[2] {
+                0x00 => command[2] = self.0.key.algorithm(),
+                _ => return Ok(vec![0x6A, 0x86]),
+            }
+        }
+        Ok(self.0.answer(&command))
+    }
+}
+
+#[test]
+fn triple_des_under_the_older_identifier() {
+    for mode in [Mode::External, Mode::MutualOnly] {
+        let mut card = LegacyCard(ScriptedCard::new(tdes(0x00), mode));
+        PivClient::select_with(&mut card, ApduMode::Short)
+            .unwrap()
+            .authenticate_management(&tdes(0x00))
+            .unwrap();
+        assert!(card.0.authenticated);
+        assert_eq!(card.0.tries, 1, "only the attempt under 00 used the key");
+    }
+    // AES keys are not retried under 00, and nothing is counted.
+    let aes = ManagementKey::new(0x08, &[0u8; 16]).unwrap();
+    let mut card = LegacyCard(ScriptedCard::new(
+        ManagementKey::new(0x08, &[0u8; 16]).unwrap(),
+        Mode::External,
+    ));
+    let result = PivClient::select_with(&mut card, ApduMode::Short)
+        .unwrap()
+        .authenticate_management(&aes);
+    assert!(matches!(result, Err(CardError::Status(0x6A86))));
+    assert_eq!(card.0.tries, 0);
+}
+
+#[test]
+fn the_algorithms_a_card_starts_are_found_without_a_try() {
+    let mut card = ScriptedCard::new(ManagementKey::new(0x0A, &[0u8; 24]).unwrap(), Mode::External);
+    let offered = PivClient::select_with(&mut card, ApduMode::Short)
+        .unwrap()
+        .management_key_algorithms()
+        .unwrap();
+    assert_eq!(offered, [0x0A]);
+    assert_eq!(card.tries, 0);
+
+    let mut card = LegacyCard(ScriptedCard::new(tdes(0x00), Mode::MutualOnly));
+    let offered = PivClient::select_with(&mut card, ApduMode::Short)
+        .unwrap()
+        .management_key_algorithms()
+        .unwrap();
+    assert_eq!(offered, [0x00]);
+    assert_eq!(card.0.tries, 0);
+}

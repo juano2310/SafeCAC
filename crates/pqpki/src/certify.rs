@@ -26,6 +26,10 @@ pub enum CertifyError {
     Algorithm(&'static str),
     #[error("the card refused the management key ({0})")]
     ManagementKey(CardError),
+    /// The card would not start authentication under the key's algorithm
+    /// (`status`); `offered` lists those it will start one under.
+    #[error("the card has no management key of that algorithm (status {status:04X})")]
+    KeyAlgorithm { status: u16, offered: Vec<u8> },
     #[error("card: {0}")]
     Card(#[from] CardError),
     #[error("certificate: {0}")]
@@ -77,8 +81,13 @@ pub fn certify_authentication<T: Transport>(
         if let (Some(existing), false) = (&replaced, replace) {
             return Ok(Err(CertifyError::Occupied(existing.clone())));
         }
-        if let Err(refused) = card.authenticate_management(key) {
-            return Ok(Err(CertifyError::ManagementKey(refused)));
+        match card.authenticate_management(key) {
+            Ok(()) => {}
+            Err(CardError::Status(status @ (0x6A80 | 0x6A86))) => {
+                let offered = card.management_key_algorithms()?;
+                return Ok(Err(CertifyError::KeyAlgorithm { status, offered }));
+            }
+            Err(refused) => return Ok(Err(CertifyError::ManagementKey(refused))),
         }
         let public = card.generate_key(slot, algorithm)?;
         let issued = issue::issue_card_cert(issuer, holder, slot, algorithm, &public, days)
@@ -172,6 +181,23 @@ mod tests {
             refused.err()
         );
         assert!(card.certificate(Slot::Authentication).unwrap().is_none());
+
+        // The simulator's key is AES-256: a 3DES key is refused before it is
+        // used, and the refusal says which algorithm the card does start.
+        let tdes = certify_authentication(
+            &mut card,
+            &ManagementKey::Tdes([0; 24]),
+            Issuer::Classical(&ca_key, &ca),
+            &holder(),
+            Algorithm::EccP384,
+            30,
+            false,
+        );
+        assert!(
+            matches!(tdes, Err(CertifyError::KeyAlgorithm { status: 0x6A86, ref offered }) if *offered == [0x0C]),
+            "{:?}",
+            tdes.err()
+        );
 
         let post_quantum = certify_authentication(
             &mut card,

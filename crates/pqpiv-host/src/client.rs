@@ -59,6 +59,25 @@ impl fmt::Debug for ManagementKey {
     }
 }
 
+/// Three-key Triple DES under SP 800-78's earlier identifier, which some
+/// older cards still use for their management key.
+pub const ALG_3DES_LEGACY: u8 = 0x00;
+
+/// Why management key authentication failed: before the card saw anything
+/// made with the key (nothing counted), or after.
+enum Refusal {
+    BeforeKey(CardError),
+    AfterKey(CardError),
+}
+
+impl Refusal {
+    fn into_error(self) -> CardError {
+        match self {
+            Self::BeforeKey(e) | Self::AfterKey(e) => e,
+        }
+    }
+}
+
 impl ManagementKey {
     /// A key of `algorithm` (03, 08, 0A or 0C), if `key` is its length.
     pub fn new(algorithm: u8, key: &[u8]) -> Option<Self> {
@@ -409,25 +428,66 @@ impl<T: Transport> PivClient<T> {
     /// Either way the key is tried once. Cards count wrong management keys,
     /// and some lock for good, so the caller must not retry with guesses.
     pub fn authenticate_management(&mut self, key: &ManagementKey) -> Result<(), CardError> {
-        let (algorithm, len) = (key.algorithm(), key.block_len());
-        match self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &[0x7C, 0x02, 0x81, 0x00], true) {
-            Ok(response) => {
-                let mut block = dynamic_element(&response, 0x81, len)?;
-                key.cipher(&mut block, true)?;
-                let body = tlv::encode(0x7C, &tlv::encode(0x82, &block));
-                self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &body, true)?;
-                Ok(())
+        match self.authenticate_as(key, key.algorithm()) {
+            // Older cards know three-key Triple DES by SP 800-78's earlier
+            // identifier, 00, and refuse 03 before using any key.
+            Err(Refusal::BeforeKey(CardError::Status(0x6A80 | 0x6A86))) if matches!(key, ManagementKey::Tdes(_)) => {
+                self.authenticate_as(key, ALG_3DES_LEGACY).map_err(Refusal::into_error)
             }
-            // Asking for a challenge uses no key, so nothing was counted.
-            Err(CardError::Status(_)) => self.authenticate_mutual(key),
-            Err(e) => Err(e),
+            other => other.map_err(Refusal::into_error),
         }
     }
 
-    fn authenticate_mutual(&mut self, key: &ManagementKey) -> Result<(), CardError> {
-        let (algorithm, len) = (key.algorithm(), key.block_len());
-        let response = self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &[0x7C, 0x02, 0x80, 0x00], true)?;
-        let mut witness = dynamic_element(&response, 0x80, len)?;
+    /// The management key algorithms the card will start an authentication
+    /// under, by handing out a challenge or a witness. Only those requests
+    /// are sent, never anything made with a key, so no try is spent.
+    pub fn management_key_algorithms(&mut self) -> Result<Vec<u8>, CardError> {
+        let mut offered = Vec::new();
+        for algorithm in [ALG_3DES, ALG_3DES_LEGACY, ALG_AES_128, ALG_AES_192, ALG_AES_256] {
+            for request in [[0x7C, 0x02, 0x81, 0x00], [0x7C, 0x02, 0x80, 0x00]] {
+                match self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &request, true) {
+                    Ok(_) => {
+                        offered.push(algorithm);
+                        break;
+                    }
+                    Err(CardError::Status(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(offered)
+    }
+
+    /// External authentication if the card hands out challenges, else
+    /// mutual authentication, with `algorithm` as P1.
+    fn authenticate_as(&mut self, key: &ManagementKey, algorithm: u8) -> Result<(), Refusal> {
+        let len = key.block_len();
+        match self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &[0x7C, 0x02, 0x81, 0x00], true) {
+            Ok(response) => {
+                let mut block = dynamic_element(&response, 0x81, len).map_err(Refusal::AfterKey)?;
+                key.cipher(&mut block, true).map_err(Refusal::AfterKey)?;
+                let body = tlv::encode(0x7C, &tlv::encode(0x82, &block));
+                self.exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &body, true)
+                    .map_err(Refusal::AfterKey)?;
+                Ok(())
+            }
+            // Asking for a challenge uses no key, so nothing was counted.
+            Err(CardError::Status(_)) => self.authenticate_mutual(key, algorithm),
+            Err(e) => Err(Refusal::BeforeKey(e)),
+        }
+    }
+
+    fn authenticate_mutual(&mut self, key: &ManagementKey, algorithm: u8) -> Result<(), Refusal> {
+        let response = self
+            .exchange(0x87, algorithm, KEY_MANAGEMENT_9B, &[0x7C, 0x02, 0x80, 0x00], true)
+            .map_err(Refusal::BeforeKey)?;
+        self.answer_witness(key, algorithm, &response)
+            .map_err(Refusal::AfterKey)
+    }
+
+    fn answer_witness(&mut self, key: &ManagementKey, algorithm: u8, response: &[u8]) -> Result<(), CardError> {
+        let len = key.block_len();
+        let mut witness = dynamic_element(response, 0x80, len)?;
         key.cipher(&mut witness, false)?;
         let mut challenge = vec![0u8; len];
         pqpiv_soft::fill_random(&mut challenge).map_err(|_| CardError::Io(io::Error::other("no randomness")))?;

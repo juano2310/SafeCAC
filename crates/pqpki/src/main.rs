@@ -122,6 +122,15 @@ enum Command {
         #[arg(long, default_value_t = 365)]
         days: u64,
     },
+    /// List what a card in a PC/SC reader holds: the certificate in each
+    /// classical PIV slot, or why there is none, and what the bridge would
+    /// offer to sign in with. Reads only; needs no key or PIN.
+    Inspect {
+        /// The PC/SC reader: its name, a part of its name that only it has,
+        /// its index, or auto for the first reader with a card in it.
+        #[arg(long, default_value = "auto")]
+        reader: String,
+    },
     /// Read the card's certificates and validate each to its stack's root.
     Show {
         #[arg(long, default_value = "demo/pki")]
@@ -280,7 +289,42 @@ fn main() -> Result<()> {
             certify(&dir, &reader, &key, &holder, algorithm.algorithms().0, days, replace)
         }
         Command::Show { dir, card, state } => show(&dir, &card, state.as_deref()),
+        Command::Inspect { reader } => inspect(&reader),
     }
+}
+
+fn inspect(reader: &str) -> Result<()> {
+    let (mut card, place) = open_reader(reader)?;
+    println!("Card in {place}");
+    let classical = [
+        Slot::Authentication,
+        Slot::Signature,
+        Slot::KeyManagement,
+        Slot::CardAuthentication,
+    ];
+    for slot in classical {
+        let found = match card.certificate(slot) {
+            Ok(Some(der)) => match store::cert_from_der(&der) {
+                Ok(cert) => {
+                    let tbs = cert.tbs_certificate();
+                    format!("{}, {}, issued by {}", key_name(&cert), tbs.subject(), tbs.issuer())
+                }
+                Err(_) => format!("{} bytes that are not a certificate this tool reads", der.len()),
+            },
+            Ok(None) => "empty".to_owned(),
+            Err(CardError::Status(status)) => format!("no certificate (the card answered {status:04X})"),
+            Err(CardError::Malformed) => "a data object this tool cannot read".to_owned(),
+            Err(e) => return Err(e.into()),
+        };
+        println!("  {:02X} {:<20} {found}", slot.id(), slot.name());
+    }
+    let keys = pqpiv_host::sign_in_keys(&mut card)?;
+    if keys.is_empty() {
+        println!("Sign-in   none: the bridge offers nothing from this card, and needs a certificate in 9A");
+    } else {
+        println!("Sign-in   {} certificate(s) the bridge offers", keys.len());
+    }
+    Ok(())
 }
 
 /// The card in a PC/SC reader, and the reader's name.
@@ -306,21 +350,52 @@ fn open_reader(_: &str) -> Result<(Card, String)> {
 
 /// Why a card refused the management key, and what to do. Never "try
 /// another": every wrong key counts.
-fn management_key_refusal(error: &CardError, key: &ManagementKey) -> String {
+fn management_key_refusal(error: &CardError) -> String {
     let what = match error {
         CardError::Status(0x6982) => "the card did not accept the management key".to_owned(),
         CardError::Status(s) if s & 0xFFF0 == 0x63C0 => {
             format!("the card did not accept the management key; {} tries left", s & 0x0F)
         }
         CardError::Status(0x6983) => "the card's management key is blocked".to_owned(),
-        CardError::Status(0x6A80 | 0x6A86) => format!(
-            "the card has no {} management key; check --management-key-algorithm. No try was spent",
-            key.name()
-        ),
         CardError::CardNotAuthenticated => "the card did not prove it holds the same management key".to_owned(),
         other => format!("the card refused the management key ({other})"),
     };
     format!("{what}. Do not try other keys: cards count wrong management keys, and some lock for good. The card maker's documentation gives the default.")
+}
+
+/// What a card that would not start authentication under the key's
+/// algorithm does start one under, and what to do about it.
+fn key_algorithm_refusal(status: u16, offered: &[u8], key: &ManagementKey) -> String {
+    use pqpiv_core::consts::{ALG_3DES, ALG_AES_128, ALG_AES_192, ALG_AES_256};
+    use pqpiv_host::client::ALG_3DES_LEGACY;
+    let flag = |id| match id {
+        ALG_3DES | ALG_3DES_LEGACY => Some("3des"),
+        ALG_AES_128 => Some("aes128"),
+        ALG_AES_192 => Some("aes192"),
+        ALG_AES_256 => Some("aes256"),
+        _ => None,
+    };
+    let mut flags: Vec<&str> = offered.iter().filter_map(|&id| flag(id)).collect();
+    flags.dedup();
+    let asked = format!(
+        "the card has no {} management key (it answered {status:04X})",
+        key.name()
+    );
+    if flags.is_empty() {
+        format!(
+            "{asked}, and it starts management key authentication under none of 03, 00, 08, 0A or 0C. \
+             Its management key cannot be used through standard PIV commands, so this card is set up \
+             with its maker's own tools. No try was spent."
+        )
+    } else {
+        format!(
+            "{asked}. It does start authentication under {}: pass --management-key-algorithm {} \
+             with the card maker's key for it. No try was spent. Do not guess keys: cards count \
+             wrong management keys, and some lock for good.",
+            flags.join(" and "),
+            flags[0]
+        )
+    }
 }
 
 fn certify(
@@ -332,6 +407,15 @@ fn certify(
     days: u64,
     replace: bool,
 ) -> Result<()> {
+    if !dir.is_dir() {
+        bail!(
+            "no PKI folder at {} (from the folder you ran this in, {}); give --dir the PKI's full path",
+            dir.display(),
+            std::env::current_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+        );
+    }
     let ca = store::read_certs(&dir.join(CLASSICAL_ID_CA))
         .map_err(boxed)
         .context("run `pqpki init --if-missing` to add the classical CAs")?;
@@ -354,7 +438,10 @@ fn certify(
             "slot 9A already holds a certificate for {existing}. Nothing was changed. \
              Pass --replace to generate a new key there; the old key is destroyed and cannot be recovered."
         ),
-        Err(CertifyError::ManagementKey(refused)) => bail!("{}", management_key_refusal(&refused, key)),
+        Err(CertifyError::ManagementKey(refused)) => bail!("{}", management_key_refusal(&refused)),
+        Err(CertifyError::KeyAlgorithm { status, offered }) => {
+            bail!("{}", key_algorithm_refusal(status, &offered, key))
+        }
         Err(e) => return Err(e.into()),
     };
 

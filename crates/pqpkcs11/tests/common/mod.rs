@@ -181,16 +181,49 @@ pub fn empty_reader() -> SocketAddr {
 }
 
 pub fn library_path() -> PathBuf {
-    // The cdylib is in target/<profile>. Tests run from target/<profile>/deps,
-    // or, with Cargo's newer build directory layout, from
-    // target/<profile>/build/<package>/<hash>: look in each folder above.
+    // The cdylib this crate builds. With Cargo's classic layout it is in
+    // target/<profile>, above the test in target/<profile>/deps; with the
+    // newer build directory layout the test runs from
+    // target/<profile>/build/<package>/<hash> and the cdylib is elsewhere
+    // under target/. Look above first, then for the newest copy under target/.
     let exe = std::env::current_exe().unwrap();
     let name = libloading::library_filename("pqpkcs11");
-    exe.ancestors()
+    if let Some(path) = exe
+        .ancestors()
         .skip(1)
         .map(|dir| dir.join(&name))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| exe.parent().unwrap().parent().unwrap().join(&name))
+    {
+        return path;
+    }
+    let target = exe
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .unwrap_or_else(|| exe.parent().unwrap());
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut folders = vec![target.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                folders.push(path);
+            } else if path.file_name() == Some(name.as_os_str()) {
+                let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                if let Some(modified) = modified {
+                    if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+                        newest = Some((modified, path));
+                    }
+                }
+            }
+        }
+    }
+    newest
+        .map(|(_, path)| path)
+        .unwrap_or_else(|| exe.parent().unwrap().join(&name))
 }
 
 /// The module, loaded once for the process and never unloaded.

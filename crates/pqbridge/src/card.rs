@@ -137,6 +137,30 @@ fn describe(key: &CardKey) -> Result<SignInKey, CardError> {
     })
 }
 
+/// What a card holds: see [`CardSession::inventory`].
+#[derive(Clone, Debug, Default)]
+pub struct Inventory {
+    pub sign_in: Vec<SignInKey>,
+    pub slots: Vec<pqpki::enrollment::LinkedSlot>,
+    /// The PIV application's label, when the card gives one.
+    pub label: Option<String>,
+}
+
+/// Any key on the card, with how its certificate was signed.
+fn describe_slot(key: &CardKey) -> Option<pqpki::enrollment::LinkedSlot> {
+    let cert = pqpki::store::cert_from_der(&key.certificate).ok()?;
+    let described = describe(key).ok()?;
+    Some(pqpki::enrollment::LinkedSlot {
+        key_reference: key.key_reference,
+        algorithm: described.algorithm,
+        post_quantum: described.post_quantum,
+        holder: described.holder,
+        issuer: described.issuer,
+        expires: described.expires,
+        signed_with: pqpki::scorecard::signed_with(&cert),
+    })
+}
+
 pub struct CardSession {
     /// `None` once closed.
     client: Option<Client>,
@@ -201,6 +225,22 @@ impl CardSession {
     /// [`CardSession::choose`] picked another.
     pub fn sign_in_key(&mut self) -> Result<SignInKey, CardError> {
         describe(self.card_key()?)
+    }
+
+    /// Everything the card holds, read in one pass, for its safety summary:
+    /// the keys it signs in with and every key with a certificate a PIV
+    /// reader can see. A certificate this bridge cannot read is left out.
+    pub fn inventory(&mut self) -> Result<Inventory, CardError> {
+        let found = pqpiv_host::discover(self.client()?)?;
+        Ok(Inventory {
+            sign_in: found
+                .sign_in_keys()
+                .iter()
+                .filter_map(|key| describe(key).ok())
+                .collect(),
+            slots: found.keys.iter().filter_map(describe_slot).collect(),
+            label: found.application.label.clone(),
+        })
     }
 
     /// Every key the card could sign in with, post-quantum first, for a

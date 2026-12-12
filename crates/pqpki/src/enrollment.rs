@@ -191,12 +191,62 @@ pub struct LinkedKey {
     pub expires: String,
 }
 
-/// A card a bridge can reach: where it is, and its sign-in certificates.
+/// Any key on a card, for its safety summary: what the key's certificate
+/// says, as the bridge reads it. Public information only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedSlot {
+    /// The key reference: 9A, 9C, 9D, 9E, or BA to BE.
+    pub key_reference: u8,
+    /// "ML-DSA-87", "ML-KEM-1024", "ECDSA P-384", "RSA 2048".
+    pub algorithm: String,
+    pub post_quantum: bool,
+    /// The certificate's subject common name.
+    pub holder: String,
+    /// The issuing CA's common name.
+    pub issuer: String,
+    /// The certificate's last day, `YYYY-MM-DD`.
+    pub expires: String,
+    /// How the issuer signed the certificate: "ML-DSA-87", "ECDSA with
+    /// SHA-384", "RSA with SHA-256".
+    #[serde(default)]
+    pub signed_with: String,
+}
+
+/// A card a bridge can reach: where it is, its sign-in certificates and,
+/// from bridges that read them, every key it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkedCard {
     /// The reader's name, or the simulator's address.
     pub place: String,
     pub keys: Vec<LinkedKey>,
+    /// Every key the card holds, sign-in or not. Empty from older bridges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<LinkedSlot>,
+    /// The PIV application's label, when the card gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl LinkedCard {
+    /// Every key the card holds: its slots, or for an older bridge's report
+    /// its sign-in certificates, which are all it sent.
+    pub fn all_slots(&self) -> Vec<LinkedSlot> {
+        if !self.slots.is_empty() {
+            return self.slots.clone();
+        }
+        self.keys
+            .iter()
+            .map(|key| LinkedSlot {
+                key_reference: key.key_reference,
+                algorithm: key.algorithm.clone(),
+                post_quantum: key.post_quantum,
+                holder: key.holder.clone(),
+                issuer: key.issuer.clone(),
+                expires: key.expires.clone(),
+                signed_with: String::new(),
+            })
+            .collect()
+    }
 }
 
 /// A message on a bridge's link to a hosted service.
@@ -212,4 +262,18 @@ pub enum LinkMessage {
     /// Service to bridge: a one-time code that links a browser to this
     /// bridge.
     Code(String),
+    /// Service to bridge, after Hello: what reports it takes. A bridge sends
+    /// a card without sign-in certificates only to a service that says it
+    /// takes them; older services drop a link that does. Older bridges
+    /// ignore this message.
+    Accepts {
+        /// Cards with no sign-in certificate, every key on a card
+        /// ([`LinkedCard::slots`]) and [`LinkMessage::Reading`], for a
+        /// card's safety summary.
+        summaries: bool,
+    },
+    /// Bridge to service, only to a service that accepts summaries: a card
+    /// just went into the reader `place` and is being read. Its report
+    /// follows.
+    Reading { place: String },
 }

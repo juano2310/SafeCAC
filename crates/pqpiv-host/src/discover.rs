@@ -133,6 +133,21 @@ impl Discovery {
     pub fn key(&self, slot: Slot) -> Option<&CardKey> {
         self.keys.iter().find(|k| k.slot == Some(slot))
     }
+
+    /// The keys a card signs in with, as [`sign_in_keys`] reads them, from
+    /// what was already read: post-quantum ML-DSA-87 authentication keys,
+    /// then the RSA or ECC key in 9A.
+    pub fn sign_in_keys(&self) -> Vec<CardKey> {
+        let pq = self.keys.iter().filter(|key| {
+            key.profile.is_some() && key.role == Role::Authentication && key.algorithm == Some(Algorithm::MlDsa87)
+        });
+        let classical = self.keys.iter().filter(|key| {
+            key.profile.is_none()
+                && key.slot == Some(Slot::Authentication)
+                && key.algorithm.is_some_and(|a| a.is_rsa() || a.is_ecc())
+        });
+        pq.chain(classical).cloned().collect()
+    }
 }
 
 /// Read every certificate on the card: the four classical slots, and the

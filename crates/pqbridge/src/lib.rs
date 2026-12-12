@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Form, Request, State};
+use axum::extract::{DefaultBodyLimit, Form, Query, Request, State};
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -52,7 +52,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsConnector;
 
 pub use card::{
-    choose_reader, pcsc_readers, CardError, CardReader, CardSession, CardSigner, ClassicalCardSigner, SignInKey,
+    choose_reader, pcsc_readers, CardError, CardReader, CardSession, CardSigner, ClassicalCardSigner, Inventory,
+    SignInKey,
 };
 pub use pages::certificate_dialog;
 pub use pqpiv_host::ApduMode;
@@ -241,6 +242,18 @@ impl Bridge {
         tokio::task::spawn_blocking(move || CardSession::open(&reader, apdu).and_then(|mut c| c.sign_in_key())).await
     }
 
+    /// Open the card and read everything it holds, and the name of the
+    /// reader it is in.
+    async fn read_inventory(&self) -> Result<Result<(String, Inventory), CardError>, tokio::task::JoinError> {
+        let (reader, apdu) = (self.config.card.clone(), self.config.apdu);
+        tokio::task::spawn_blocking(move || {
+            let mut session = CardSession::open(&reader, apdu)?;
+            let inventory = session.inventory()?;
+            Ok((session.reader().to_owned(), inventory))
+        })
+        .await
+    }
+
     /// Open the card and read every key it could sign in with, and the name
     /// of the reader it is in.
     async fn read_candidates(&self) -> Result<Result<(String, Vec<SignInKey>), CardError>, tokio::task::JoinError> {
@@ -362,13 +375,23 @@ async fn status_page(State(bridge): State<Arc<Bridge>>) -> Response {
 
 /// Link the browser to this bridge: send it to the hosted service with the
 /// current one-time code. Only to the service the bridge was started with.
-async fn link_browser(State(bridge): State<Arc<Bridge>>) -> Response {
+#[derive(Deserialize)]
+struct LinkTo {
+    /// Where the service shows the browser once linked: `check` for the
+    /// card check, otherwise the sign-in screen.
+    #[serde(default)]
+    to: String,
+}
+
+async fn link_browser(State(bridge): State<Arc<Bridge>>, Query(to): Query<LinkTo>) -> Response {
     let link = bridge.link.lock().expect("link lock").clone();
+    // Only a word the service knows goes on, never a free address.
+    let to = if to.to == "check" { "&to=check" } else { "" };
     match link {
         Some((page, code)) => (
             StatusCode::SEE_OTHER,
             [
-                (header::LOCATION, format!("{page}?code={code}")),
+                (header::LOCATION, format!("{page}?code={code}{to}")),
                 (header::CACHE_CONTROL, "no-store".to_owned()),
             ],
         )

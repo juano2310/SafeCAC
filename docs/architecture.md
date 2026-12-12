@@ -24,7 +24,7 @@ This repository holds the open parts of SafeCAC: the card application, the simul
 
 **macOS driver** (`platform/macos`). A CryptoTokenKit smart card token extension in Swift, for the RSA and ECC keys on any maker's card. macOS token keys can only be RSA or ECC, so it publishes the post-quantum certificates without keys and leaves those keys to the PKCS #11 module. See [macos.md](macos.md).
 
-**Bridge** (`pqbridge`). A reverse proxy on loopback. Browsers are sent to it for single sign-on; it asks for the PIN, signs the TLS handshake with the card and forwards the request to the post-quantum listener. It reaches the simulator over vpcd (`--card`, the default) or any card in a PC/SC reader (`--reader NAME|INDEX|auto`, and `--list-readers`). It asks which of the card's sign-in certificates to use: the ML-DSA-87 one (BA), chosen already when the card has it, or the classical one (9A).
+**Bridge** (`pqbridge`). A reverse proxy on loopback. Browsers are sent to it for single sign-on; it asks for the PIN, signs the TLS handshake with the card and forwards the request to the post-quantum listener. It reaches the simulator over vpcd (`--card`, the default) or any card in a PC/SC reader (`--reader NAME|INDEX|auto`, and `--list-readers`). It asks which of the card's sign-in certificates to use: the ML-DSA-87 one (BA), chosen already when the card has it, or the classical one (9A). With `--hosted` it also keeps a link to the hosted service: it watches the readers four times a second and reports the card's sign-in certificates and, to a service that accepts them, every key on the card, which the service's card check scores with `pqpki::scorecard`. Only what the certificates say is sent.
 
 ## Sign-in sequence
 

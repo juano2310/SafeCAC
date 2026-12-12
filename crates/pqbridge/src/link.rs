@@ -19,10 +19,15 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::{net, Bridge, CardReader};
 
-/// How often the bridge looks at its reader for a card going in or out.
-const WATCH: Duration = Duration::from_secs(2);
-/// A simulator has no reader to watch; it is read again this often.
-const SIMULATOR_REREAD: u32 = 10;
+/// How often the bridge looks at its readers for a card going in or out:
+/// often, so a page showing the card reacts at once. Looking asks PC/SC for
+/// the readers' states only; the card itself is read when one changes.
+const WATCH: Duration = Duration::from_millis(250);
+/// A simulator has no reader to watch; it is read again every this many
+/// looks.
+const SIMULATOR_REREAD: u32 = 20;
+/// The link is pinged every this many looks, to keep it open.
+const PING_EVERY: u32 = 8;
 
 /// Keep the bridge linked to the service at `url` for as long as it runs,
 /// reconnecting when the connection drops.
@@ -63,16 +68,25 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
 
     let mut seen: Option<Vec<(String, bool)>> = None;
     let mut reported: Option<Vec<LinkedCard>> = None;
+    // Whether the service takes cards without sign-in certificates, every
+    // key on a card, and word that a card is being read. It says so after
+    // Hello; an older service does not, and gets what it always has.
+    let mut summaries = false;
     let mut ticks = 0u32;
     let mut watch = tokio::time::interval(WATCH);
+    watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             incoming = rx.next() => match incoming {
-                Some(Ok(Message::Text(text))) => {
-                    if let Ok(LinkMessage::Code(code)) = serde_json::from_str(text.as_str()) {
-                        bridge.set_link_code(Some(code));
+                Some(Ok(Message::Text(text))) => match serde_json::from_str(text.as_str()) {
+                    Ok(LinkMessage::Code(code)) => bridge.set_link_code(Some(code)),
+                    Ok(LinkMessage::Accepts { summaries: true }) if !summaries => {
+                        summaries = true;
+                        // Report again, with everything.
+                        reported = None;
                     }
-                }
+                    _ => {}
+                },
                 Some(Ok(Message::Ping(data))) => tx.send(Message::Pong(data)).await?,
                 Some(Ok(Message::Close(_))) | None => return Ok(()),
                 Some(Ok(_)) => {}
@@ -88,18 +102,33 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
                 };
                 ticks = ticks.wrapping_add(1);
                 if changed || reported.is_none() {
+                    // Say at once that a card went in: reading it takes a
+                    // moment, and the page should react before that.
+                    if let Some(place) = inserted(seen.as_deref(), now.as_deref()).filter(|_| summaries) {
+                        tx.send(send(&LinkMessage::Reading { place })).await?;
+                    }
                     seen = now;
-                    let cards = cards(bridge).await;
+                    let cards = cards(bridge, summaries).await;
                     if reported.as_ref() != Some(&cards) {
                         tx.send(send(&LinkMessage::Cards(cards.clone()))).await?;
                         log!("link: reported {}", describe(&cards));
                         reported = Some(cards);
                     }
                 }
-                tx.send(Message::Ping(Vec::new().into())).await?;
+                if ticks.is_multiple_of(PING_EVERY) {
+                    tx.send(Message::Ping(Vec::new().into())).await?;
+                }
             }
         }
     }
+}
+
+/// A reader that has a card now and did not before.
+fn inserted(before: Option<&[(String, bool)]>, now: Option<&[(String, bool)]>) -> Option<String> {
+    let had = |name: &str| before.is_some_and(|b| b.iter().any(|(n, card)| n == name && *card));
+    now?.iter()
+        .find(|(name, card)| *card && !had(name))
+        .map(|(name, _)| name.clone())
 }
 
 /// The PC/SC readers and whether each has a card, without talking to any
@@ -111,15 +140,16 @@ fn presence(card: &CardReader) -> Option<Vec<(String, bool)>> {
     }
 }
 
-/// The card's sign-in certificates now, or none when no card answers.
-async fn cards(bridge: &Arc<Bridge>) -> Vec<LinkedCard> {
+/// The card now, or none when no card answers. With `summaries`, every key
+/// on it too, and a card with no sign-in certificate is reported as well.
+async fn cards(bridge: &Arc<Bridge>, summaries: bool) -> Vec<LinkedCard> {
     // Not while a sign-in is using the card.
     let _card = bridge.flow.lock().await;
     let simulator = matches!(bridge.config.card, CardReader::Simulator(_));
-    match bridge.read_candidates().await {
-        Ok(Ok((place, keys))) => vec![LinkedCard {
-            place,
-            keys: keys
+    match bridge.read_inventory().await {
+        Ok(Ok((place, inventory))) => {
+            let keys: Vec<LinkedKey> = inventory
+                .sign_in
                 .into_iter()
                 // A simulator is a virtual card: the site offers its
                 // post-quantum certificate only, as it does its own.
@@ -132,15 +162,69 @@ async fn cards(bridge: &Arc<Bridge>) -> Vec<LinkedCard> {
                     issuer: key.issuer,
                     expires: key.expires,
                 })
-                .collect(),
-        }],
-        _ => Vec::new(),
+                .collect();
+            if !summaries {
+                if keys.is_empty() {
+                    log!("link: no card to offer: the card in {place} has no certificate to sign in with");
+                    return Vec::new();
+                }
+                return vec![LinkedCard {
+                    place,
+                    keys,
+                    slots: Vec::new(),
+                    label: None,
+                }];
+            }
+            vec![LinkedCard {
+                place,
+                keys,
+                slots: inventory.slots,
+                label: inventory.label,
+            }]
+        }
+        Ok(Err(e)) => {
+            log!("link: no card to offer: {e}");
+            Vec::new()
+        }
+        Err(_) => Vec::new(),
     }
 }
 
 fn describe(cards: &[LinkedCard]) -> String {
-    match cards.first().and_then(|card| card.keys.first().map(|key| (card, key))) {
-        Some((card, key)) => format!("{} in {}, {} certificate(s)", key.holder, card.place, card.keys.len()),
-        None => "no card".to_owned(),
+    let Some(card) = cards.first() else {
+        return "no card".to_owned();
+    };
+    match card.keys.first() {
+        Some(key) => format!(
+            "{} in {}, {} sign-in certificate(s), {} key(s) in all",
+            key.holder,
+            card.place,
+            card.keys.len(),
+            card.slots.len().max(card.keys.len())
+        ),
+        None => format!(
+            "a card in {} with no sign-in certificate, {} key(s) in all",
+            card.place,
+            card.slots.len()
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_going_in_is_seen_at_once() {
+        let reader = |name: &str, card: bool| (name.to_owned(), card);
+        let empty = [reader("Identiv", false), reader("YubiKey", true)];
+        let full = [reader("Identiv", true), reader("YubiKey", true)];
+        assert_eq!(inserted(Some(&empty), Some(&full)), Some("Identiv".to_owned()));
+        assert_eq!(inserted(Some(&full), Some(&empty)), None);
+        assert_eq!(inserted(Some(&full), Some(&full)), None);
+        // A reader plugged in with its key in it, and the first look.
+        assert_eq!(inserted(Some(&empty[..1]), Some(&empty)), Some("YubiKey".to_owned()));
+        assert_eq!(inserted(None, Some(&empty)), Some("YubiKey".to_owned()));
+        assert_eq!(inserted(Some(&empty), None), None);
     }
 }

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use pqpiv_core::consts::{DEFAULT_MANAGEMENT_KEY, OBJ_CERT_PIV_AUTH};
 use pqpiv_core::{tlv, Algorithm, PivApp, Slot, Storage, StorageError};
-use pqpiv_host::{container, discover, sign_in_key, ApduMode, CardError, PivClient, Transport};
+use pqpiv_host::{container, discover, sign_in_key, sign_in_keys, ApduMode, CardError, PivClient, Transport};
 use pqpiv_soft::{mldsa87_verify, SoftCrypto};
 
 #[derive(Default)]
@@ -208,6 +208,7 @@ fn a_short_only_card_with_compressed_certificates_works_end_to_end() {
     );
     assert_eq!(key.certificate, keys.cert);
     assert_eq!(sign_in_key(&mut card).unwrap().unwrap().certificate, keys.cert);
+    assert_eq!(found.sign_in_keys(), sign_in_keys(&mut card).unwrap());
     // A slot with nothing in it.
     assert_eq!(card.certificate(Slot::Signature).unwrap(), None);
     assert!(matches!(
@@ -286,6 +287,7 @@ fn a_short_only_safecac_card_shows_its_post_quantum_slots() {
         sign_in_key(&mut card).unwrap().unwrap().slot,
         Some(Slot::Authentication)
     );
+    assert_eq!(found.sign_in_keys(), sign_in_keys(&mut card).unwrap());
     assert_eq!(keys.pq.len(), 2592);
 }
 

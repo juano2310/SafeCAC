@@ -1,6 +1,4 @@
-<img src="assets/brand/safecac-icon.svg" width="72" height="72" alt="SafeCAC">
-
-# SafeCAC
+# <img src="assets/brand/safecac-mark-inline.svg" width="30" height="24" alt=""> SafeCAC
 
 The open-source parts of SafeCAC, a post-quantum Common Access Card: a dual-stack PIV card application, a card simulator, PKI tools, post-quantum TLS, the browser bridge, a PKCS #11 module and the Windows and macOS drivers. They work with any maker's PIV card, and add ML-DSA-87 and ML-KEM-1024 on SafeCAC cards.
 

@@ -77,8 +77,10 @@ impl Object {
     pub fn allows(&self, mechanism: CK_MECHANISM_TYPE) -> bool {
         match self.get(CKA_ALLOWED_MECHANISMS) {
             Some(Value::Bytes(list)) => list
-                .chunks_exact(std::mem::size_of::<CK_ULONG>())
-                .any(|m| m == mechanism.to_ne_bytes()),
+                .as_chunks::<{ std::mem::size_of::<CK_ULONG>() }>()
+                .0
+                .iter()
+                .any(|m| *m == mechanism.to_ne_bytes()),
             _ => true,
         }
     }

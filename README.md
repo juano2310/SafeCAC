@@ -12,7 +12,7 @@ Installers for Windows, macOS and Debian/Ubuntu are on the [latest release](http
 
 ## Build
 
-You need Rust 1.85 or later and a C compiler (aws-lc-rs builds AWS-LC). On Linux, install the PC/SC headers (`libpcsclite-dev`) and, to use a reader, `pcscd`.
+You need Rust and a C compiler (aws-lc-rs builds AWS-LC). With rustup, cargo uses the version in `rust-toolchain.toml`, the one CI tests; any Rust from 1.85 builds the code. On Linux, install the PC/SC headers (`libpcsclite-dev`) and, to use a reader, `pcscd`.
 
 ```bash
 cargo build --release

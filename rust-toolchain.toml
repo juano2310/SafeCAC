@@ -1,0 +1,9 @@
+# The Rust every build uses: CI, the release builds and your own cargo, which
+# rustup switches to by itself. A new Rust release changes nothing here until
+# this version does. To move to a newer one, change it, run cargo fmt, cargo
+# test and cargo clippy, and commit them together. Rust 1.85 still builds the
+# code (rust-version in Cargo.toml).
+[toolchain]
+channel = "1.97.0"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

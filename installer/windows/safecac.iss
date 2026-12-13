@@ -31,6 +31,9 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=SafeCAC
+; The app icon (assets/brand), on the installer, its shortcuts and in Apps.
+SetupIconFile=..\..\assets\brand\safecac.ico
+UninstallDisplayIcon={app}\safecac.ico
 
 [Files]
 Source: "{#SourceDir}\pqbridge.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -39,6 +42,7 @@ Source: "{#SourceDir}\pqpkcs11.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\pqksp.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\pqksp-setup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "safecac-bridge.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\brand\safecac.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THIRD-PARTY-LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -49,9 +53,9 @@ Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environmen
   ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsPath('{app}')
 
 [Icons]
-Name: "{group}\SafeCAC Bridge"; Filename: "{app}\safecac-bridge.cmd"; WorkingDir: "{app}"; Comment: "Connect your card reader to try.safecac.com"
+Name: "{group}\SafeCAC Bridge"; Filename: "{app}\safecac-bridge.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\safecac.ico"; Comment: "Connect your card reader to try.safecac.com"
 Name: "{group}\Uninstall SafeCAC"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SafeCAC Bridge"; Filename: "{app}\safecac-bridge.cmd"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\SafeCAC Bridge"; Filename: "{app}\safecac-bridge.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\safecac.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "A desktop shortcut for the SafeCAC Bridge"; Flags: unchecked

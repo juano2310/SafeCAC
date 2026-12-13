@@ -4,7 +4,7 @@ The mark is a card's contact plate: six contacts in two columns and the centre p
 
 ## Files
 
-`safecac-mark.svg` is the mark alone, and works on dark or light pages. `safecac-mark-inline.svg` is the same mark cropped to the plate, for setting it in a line of text: on the baseline, as tall as the capitals. `safecac-logo.svg` is the mark with the wordmark, outlined in Bai Jamjuree Bold so it looks the same everywhere. `safecac-icon.svg` and `safecac-icon-512.png` are the app icon. `safecac-favicon.svg` is the same drawing for browser tabs; it holds up at 16 px.
+`safecac-mark.svg` is the mark alone, and works on dark or light pages. `safecac-mark-inline.svg` is the same mark cropped to the plate, for setting it in a line of text: on the baseline, as tall as the capitals. `safecac-logo.svg` is the mark with the wordmark, outlined in Bai Jamjuree Bold so it looks the same everywhere; "Safe" is in the light ink, for dark backgrounds. `safecac-logo-on-light.svg` is the same with "Safe" in the dark ink, `#0a0a09`, for light ones. `safecac-icon.svg` and `safecac-icon-512.png` are the app icon, and `safecac.ico` is the same for Windows, at 16 to 256 pixels; `scripts/windows/make-icon.py` draws it. `safecac-favicon.svg` is the same drawing for browser tabs; it holds up at 16 px.
 
 ## Drawing
 

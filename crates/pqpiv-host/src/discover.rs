@@ -323,13 +323,8 @@ fn spki_key(der: &[u8]) -> Option<CertificateKey> {
     };
     match oid {
         OID_RSA => {
-            let modulus_bits = rsa_modulus_bits(bits)?;
-            let algorithm = match modulus_bits {
-                2048 => Some(Algorithm::Rsa2048),
-                3072 => Some(Algorithm::Rsa3072),
-                _ => None,
-            };
-            known(algorithm, &format!("RSA {modulus_bits}"))
+            let (algorithm, name) = rsa_size(rsa_modulus_bits(bits)?);
+            known(algorithm, &name)
         }
         OID_EC => match der::expect(parameters, 0x06)?.0 {
             OID_P256 => known(Some(Algorithm::EccP256), "ECC P-256"),
@@ -345,6 +340,20 @@ fn spki_key(der: &[u8]) -> Option<CertificateKey> {
 }
 
 /// Bits in the modulus of an RSAPublicKey in a BIT STRING's contents.
+/// An RSA key's PIV algorithm and name, by its modulus's length in bytes:
+/// cards size RSA keys in whole blocks, and some generate a 2048-bit key
+/// whose modulus happens to have its top bit clear (2047 bits). That is
+/// still a 256-byte RSA 2048 key, and signs as one.
+fn rsa_size(modulus_bits: usize) -> (Option<Algorithm>, String) {
+    let nominal = modulus_bits.div_ceil(8) * 8;
+    let algorithm = match nominal {
+        2048 => Some(Algorithm::Rsa2048),
+        3072 => Some(Algorithm::Rsa3072),
+        _ => None,
+    };
+    (algorithm, format!("RSA {nominal}"))
+}
+
 fn rsa_modulus_bits(bit_string: &[u8]) -> Option<usize> {
     let (&unused, key) = bit_string.split_first()?;
     if unused != 0 {
@@ -483,9 +492,16 @@ mod tests {
             p.extend_from_slice(oid);
             p
         };
-        let cases: [(Vec<u8>, Option<Algorithm>, &str); 9] = [
+        let cases: [(Vec<u8>, Option<Algorithm>, &str); 10] = [
             (
                 spki(OID_RSA, Some(&[0x05, 0x00]), &rsa_key(256, 0xC1)),
+                Some(Algorithm::Rsa2048),
+                "RSA 2048",
+            ),
+            // A 2048-bit key whose modulus has its top bit clear, as a
+            // Taglio PIVKey C915 made one: still 256 bytes, still RSA 2048.
+            (
+                spki(OID_RSA, Some(&[0x05, 0x00]), &rsa_key(256, 0x7F)),
                 Some(Algorithm::Rsa2048),
                 "RSA 2048",
             ),

@@ -137,8 +137,9 @@ pub const CLASSICAL_SCHEMES: [SignatureScheme; 5] = [
 ];
 
 impl ClassicalKeyType {
-    /// The key in a DER certificate, if it is ECC P-256, P-384 or RSA of
-    /// 2048 bits or more.
+    /// The key in a DER certificate, if it is ECC P-256, P-384 or RSA with a
+    /// modulus of 256 bytes or more. Some cards make 2048-bit keys whose
+    /// modulus has its top bit clear (2047 bits); those are RSA 2048 too.
     pub fn of_certificate(der: &[u8]) -> Option<Self> {
         let cert = pqpki::store::cert_from_der(der).ok()?;
         let spki = cert.tbs_certificate().subject_public_key_info();
@@ -156,7 +157,7 @@ impl ClassicalKeyType {
             oids::RSA_ENCRYPTION => {
                 let key = rsa::PublicKey::from_pkcs1_der(spki.subject_public_key.as_bytes()?).ok()?;
                 let modulus_bits = key.n().bit_width() as usize;
-                (modulus_bits >= 2048).then_some(Self::Rsa { modulus_bits })
+                (modulus_bits.div_ceil(8) >= 256).then_some(Self::Rsa { modulus_bits })
             }
             _ => None,
         }
@@ -176,7 +177,8 @@ impl ClassicalKeyType {
         match self {
             Self::EcdsaP256 => "ECDSA P-256".into(),
             Self::EcdsaP384 => "ECDSA P-384".into(),
-            Self::Rsa { modulus_bits } => format!("RSA {modulus_bits}"),
+            // By whole bytes, as cards size their keys.
+            Self::Rsa { modulus_bits } => format!("RSA {}", modulus_bits.div_ceil(8) * 8),
         }
     }
 }

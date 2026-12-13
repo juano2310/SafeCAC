@@ -113,7 +113,8 @@ pub fn rate(algorithm: &str) -> (Verdict, Option<u16>) {
         return (Verdict::QuantumSafe, None);
     }
     if let Some(bits) = name.strip_prefix("RSA ").and_then(|b| b.trim().parse::<u32>().ok()) {
-        let strength = match bits {
+        // By whole bytes, as cards size keys: a 2047-bit modulus is RSA 2048.
+        let strength = match bits.div_ceil(8) * 8 {
             0..2048 => 80,
             2048..3072 => 112,
             3072..7680 => 128,
@@ -146,8 +147,13 @@ pub fn weak_signature(signed_with: &str) -> bool {
 /// How the issuer signed a certificate, by name: "RSA with SHA-256",
 /// "ECDSA with SHA-384", "ML-DSA-87", or the OID for anything else.
 pub fn signed_with(cert: &Certificate) -> String {
-    let oid = cert.signature_algorithm().oid.to_string();
-    let name = match oid.as_str() {
+    signature_name(&cert.signature_algorithm().oid.to_string())
+}
+
+/// A signature algorithm's name from its OID, or the OID for one this does
+/// not know.
+pub fn signature_name(oid: &str) -> String {
+    let name = match oid {
         "1.2.840.113549.1.1.4" => "RSA with MD5",
         "1.2.840.113549.1.1.5" => "RSA with SHA-1",
         "1.2.840.113549.1.1.10" => "RSA-PSS",
@@ -162,9 +168,38 @@ pub fn signed_with(cert: &Certificate) -> String {
         "2.16.840.1.101.3.4.3.18" => "ML-DSA-65",
         "2.16.840.1.101.3.4.3.19" => "ML-DSA-87",
         "1.3.101.112" => "Ed25519",
-        _ => return oid,
+        _ => return oid.to_owned(),
     };
     name.to_owned()
+}
+
+/// What a card's certificate says about its key, for [`score`]: `algorithm`
+/// is the key's name, such as "RSA 2048" or "ML-DSA-87".
+pub fn slot_of(key_reference: u8, algorithm: &str, post_quantum: bool, cert: &Certificate) -> LinkedSlot {
+    let tbs = cert.tbs_certificate();
+    let not_after = tbs.validity().not_after.to_date_time();
+    LinkedSlot {
+        key_reference,
+        algorithm: algorithm.to_owned(),
+        post_quantum,
+        holder: common_name(&tbs.subject().to_string()),
+        issuer: common_name(&tbs.issuer().to_string()),
+        expires: format!(
+            "{:04}-{:02}-{:02}",
+            not_after.year(),
+            not_after.month(),
+            not_after.day()
+        ),
+        signed_with: signed_with(cert),
+    }
+}
+
+/// The CN of a distinguished name as text, or the whole name.
+fn common_name(name: &str) -> String {
+    name.split(',')
+        .find_map(|part| part.trim().strip_prefix("CN="))
+        .unwrap_or(name)
+        .to_owned()
 }
 
 /// One part of the score.
@@ -399,6 +434,7 @@ mod tests {
         assert_eq!(rate("ML-DSA-87"), (Verdict::QuantumSafe, None));
         assert_eq!(rate("ML-KEM-1024"), (Verdict::QuantumSafe, None));
         assert_eq!(rate("RSA 2048"), (Verdict::Retiring, Some(112)));
+        assert_eq!(rate("RSA 2047"), (Verdict::Retiring, Some(112)));
         assert_eq!(rate("RSA 3072"), (Verdict::Retiring, Some(128)));
         assert_eq!(rate("RSA 1024"), (Verdict::Weak, Some(80)));
         assert_eq!(rate("ECDSA P-256"), (Verdict::Retiring, Some(128)));

@@ -154,9 +154,11 @@ impl PublicKey {
     /// The card algorithm this key needs, if the card has one for it.
     pub fn algorithm(&self) -> Option<Algorithm> {
         match self {
-            PublicKey::Rsa { modulus, .. } => match modulus_bits(modulus) {
-                2048 => Some(Algorithm::Rsa2048),
-                3072 => Some(Algorithm::Rsa3072),
+            // By whole bytes: a 2048-bit key whose modulus has its top bit
+            // clear (2047 bits) is still a card's RSA 2048 key.
+            PublicKey::Rsa { modulus, .. } => match modulus_bits(modulus).div_ceil(8) {
+                256 => Some(Algorithm::Rsa2048),
+                384 => Some(Algorithm::Rsa3072),
                 _ => None,
             },
             PublicKey::Ec { curve: Curve::P256, .. } => Some(Algorithm::EccP256),

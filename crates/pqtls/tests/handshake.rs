@@ -309,3 +309,33 @@ fn pss_blocks_verify_as_rsa_pss_signatures() {
     assert_eq!((em.len(), em[0] & 0xC0, *em.last().unwrap()), (256, 0, 0xBC));
     assert!(pqtls::emsa_pss_encode::<sha2::Sha512>(b"m", 1000, &[7; 64]).is_err());
 }
+
+#[test]
+fn a_2047_bit_modulus_is_an_rsa_2048_key() {
+    // A card that made a 2048-bit key whose modulus has its top bit clear,
+    // as a Taglio PIVKey C915 did: 256 bytes, 2047 bits.
+    let (ca_key, ca) = issue::new_classical_root("Test Classical Root", 30).unwrap();
+    let holder = CardHolder {
+        surname: "DOE".into(),
+        given_name: "JANE".into(),
+        middle_name: None,
+        edipi: "1234567891".into(),
+        email: None,
+    };
+    let public = pqpiv_core::PublicKey::Rsa {
+        modulus: vec![0x7F; 256],
+        exponent: vec![0x01, 0x00, 0x01],
+    };
+    let leaf = issue::issue_card_cert(
+        issue::Issuer::Classical(&ca_key, &ca),
+        &holder,
+        Slot::Authentication,
+        Algorithm::Rsa2048,
+        &public,
+        30,
+    )
+    .unwrap();
+    let kind = pqtls::ClassicalKeyType::of_certificate(&der(&leaf)).unwrap();
+    assert_eq!(kind, pqtls::ClassicalKeyType::Rsa { modulus_bits: 2047 });
+    assert_eq!(kind.name(), "RSA 2048");
+}

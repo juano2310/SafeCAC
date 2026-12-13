@@ -28,6 +28,12 @@ const WATCH: Duration = Duration::from_millis(250);
 const SIMULATOR_REREAD: u32 = 20;
 /// The link is pinged every this many looks, to keep it open.
 const PING_EVERY: u32 = 8;
+/// A card that went in but did not answer is read again every this many
+/// looks, up to [`REREADS`] times. Windows often holds a card it has just
+/// seen, to find its driver and copy out its certificates, and a read in
+/// that moment fails though nothing is wrong with the card.
+const REREAD_EVERY: u32 = 2;
+const REREADS: u32 = 20;
 
 /// Keep the bridge linked to the service at `url` for as long as it runs,
 /// reconnecting when the connection drops.
@@ -73,6 +79,8 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
     // Hello; an older service does not, and gets what it always has.
     let mut summaries = false;
     let mut ticks = 0u32;
+    // Reads left for a card that is in a reader but has not answered yet.
+    let mut rereads = 0u32;
     let mut watch = tokio::time::interval(WATCH);
     watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -100,16 +108,37 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
                     Some(readers) => seen.as_ref() != Some(readers),
                     None => ticks.is_multiple_of(SIMULATOR_REREAD),
                 };
+                let reread = rereads > 0 && ticks.is_multiple_of(REREAD_EVERY);
                 ticks = ticks.wrapping_add(1);
-                if changed || reported.is_none() {
+                if changed || reported.is_none() || reread {
                     // Say at once that a card went in: reading it takes a
                     // moment, and the page should react before that.
                     if let Some(place) = inserted(seen.as_deref(), now.as_deref()).filter(|_| summaries) {
                         tx.send(send(&LinkMessage::Reading { place })).await?;
                     }
+                    let has_card = now.as_ref().is_some_and(|readers| readers.iter().any(|(_, card)| *card));
                     seen = now;
-                    let cards = cards(bridge, summaries).await;
-                    if reported.as_ref() != Some(&cards) {
+                    let cards = match cards(bridge, summaries).await {
+                        Ok(cards) => {
+                            rereads = 0;
+                            Some(cards)
+                        }
+                        Err(e) => {
+                            let first = changed || reported.is_none();
+                            rereads = if first { if has_card { REREADS } else { 0 } } else { rereads - 1 };
+                            if rereads == 0 {
+                                log!("link: no card to offer: {e}");
+                                Some(Vec::new())
+                            } else {
+                                // The page goes on saying the card is being read.
+                                if first {
+                                    log!("link: the card did not answer yet ({e}); trying again");
+                                }
+                                None
+                            }
+                        }
+                    };
+                    if let Some(cards) = cards.filter(|cards| reported.as_ref() != Some(cards)) {
                         tx.send(send(&LinkMessage::Cards(cards.clone()))).await?;
                         log!("link: reported {}", describe(&cards));
                         reported = Some(cards);
@@ -140,9 +169,10 @@ fn presence(card: &CardReader) -> Option<Vec<(String, bool)>> {
     }
 }
 
-/// The card now, or none when no card answers. With `summaries`, every key
-/// on it too, and a card with no sign-in certificate is reported as well.
-async fn cards(bridge: &Arc<Bridge>, summaries: bool) -> Vec<LinkedCard> {
+/// The card now, or none when it has nothing to offer; why when no card
+/// answers. With `summaries`, every key on it too, and a card with no
+/// sign-in certificate is reported as well.
+async fn cards(bridge: &Arc<Bridge>, summaries: bool) -> Result<Vec<LinkedCard>, String> {
     // Not while a sign-in is using the card.
     let _card = bridge.flow.lock().await;
     let simulator = matches!(bridge.config.card, CardReader::Simulator(_));
@@ -166,27 +196,24 @@ async fn cards(bridge: &Arc<Bridge>, summaries: bool) -> Vec<LinkedCard> {
             if !summaries {
                 if keys.is_empty() {
                     log!("link: no card to offer: the card in {place} has no certificate to sign in with");
-                    return Vec::new();
+                    return Ok(Vec::new());
                 }
-                return vec![LinkedCard {
+                return Ok(vec![LinkedCard {
                     place,
                     keys,
                     slots: Vec::new(),
                     label: None,
-                }];
+                }]);
             }
-            vec![LinkedCard {
+            Ok(vec![LinkedCard {
                 place,
                 keys,
                 slots: inventory.slots,
                 label: inventory.label,
-            }]
+            }])
         }
-        Ok(Err(e)) => {
-            log!("link: no card to offer: {e}");
-            Vec::new()
-        }
-        Err(_) => Vec::new(),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(e) => Err(format!("reading the card stopped: {e}")),
     }
 }
 

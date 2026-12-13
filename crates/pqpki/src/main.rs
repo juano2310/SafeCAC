@@ -400,6 +400,33 @@ fn print_grade(slots: &[pqpki::enrollment::LinkedSlot], what: &str) {
                 println!("  {:>2}/{:<2} {:<24} {}", part.earned, part.out_of, part.name, part.why);
             }
             println!("  {}", scorecard::summary(slots));
+            let missing = |quantum: bool| {
+                score
+                    .parts
+                    .iter()
+                    .filter(move |p| p.quantum == quantum)
+                    .filter_map(|p| p.fix.as_ref().map(|fix| (p.out_of - p.earned, fix)))
+                    .collect::<Vec<_>>()
+            };
+            let (quantum, today) = (missing(true), missing(false));
+            for (heading, needs) in [
+                ("To be quantum-safe, this card needs:", &quantum),
+                (
+                    if quantum.is_empty() {
+                        "For full marks, it needs:"
+                    } else {
+                        "For full marks, also:"
+                    },
+                    &today,
+                ),
+            ] {
+                if !needs.is_empty() {
+                    println!("{heading}");
+                    for (points, fix) in needs {
+                        println!("  +{points:<2} {fix}");
+                    }
+                }
+            }
         }
     }
 }

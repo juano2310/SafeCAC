@@ -1,6 +1,6 @@
 # Test cards
 
-Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrived in December 2026. Of what follows, only `pqpki certify` on the PIVKey without a certificate has been tried on a real card.
+Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrived in December 2026. A J3R180 set up as below signs in to try.safecac.com with its RSA 2048 key, and a PIVKey has its 9A certificate the way its section describes.
 
 ## Trying a test card
 
@@ -74,21 +74,24 @@ Taglio's support pages give the defaults: user PIN `000000` and an Admin Key of 
 
 Generic J3R180 cards sold on eBay usually come unfused and ready to load, with the GlobalPlatform test key `404142434445464748494A4B4C4D4E4F` ([a seller's manual](https://manuals.plus/asin/B0CFFCJ9W1)). GlobalPlatformPro uses that key when it is given none. Never try other keys: cards count failed authentications and can lock for good.
 
-1. Get [GlobalPlatformPro](https://github.com/martinpaljak/GlobalPlatformPro) from its releases. It runs on Java.
+1. Get `gp.jar` from [GlobalPlatformPro](https://github.com/martinpaljak/GlobalPlatformPro)'s releases (v25.10.20 here). It runs on Java.
 2. With the card in the reader, list its contents: `java -jar gp.jar -l`. If that fails with a cryptogram error, stop and ask the seller for the card's keys.
-3. Download OpenFIPS201 v1.10.2 (`OpenFIPS201_v1_10_2.zip`, [release notes](https://openfips201.atlassian.net/wiki/spaces/OD/pages/10879002)) and check it against its `.sha256`.
-4. Install it with the Card Reset privilege, which PIV requires: `java -jar gp.jar -install OpenFIPS201.cap -privs CardReset`. The CAP file's name in the zip may differ.
-5. Set the 9B administrative key. OpenFIPS201 takes keys through its key injection command, and only inside a GlobalPlatform secure channel with encryption and MAC ([Applet Security Personalisation](https://openfips201.atlassian.net/wiki/spaces/OD/pages/852065)). This is that page's example with the PIV default key, `010203040506070801020304050607080102030405060708`, which most PIV tools assume:
+3. Download OpenFIPS201 v1.10.2 (`OpenFIPS201_v1_10_2.zip`, [release notes](https://openfips201.atlassian.net/wiki/spaces/OD/pages/10879002)), check that its SHA-256 is `1132316d5627370f9bddabe81a68c381d057a57b6999ba8f23efee4d1254b8a0` (on Windows, `certutil -hashfile OpenFIPS201_v1_10_2.zip SHA256`), and unzip it.
+4. Install it with the Card Reset privilege, which PIV requires and which makes it the application the card starts in:
 
    ```
-   0024039B1C301A8018010203040506070801020304050607080102030405060708
+   java -jar gp.jar --install OpenFIPS201_v1_10_2/bin/OpenFIPS201-v1_10_2.cap --privs CardReset
    ```
 
-   Inside the secure channel, the same command sets the PIN and PUK without their old values. OpenFIPS201's other defaults follow NIST's PIV interoperability requirements ([Applet Pre-Personalisation](https://openfips201.atlassian.net/wiki/spaces/OD/pages/622661)).
-6. Give 9A a key and a certificate with the 9B key from step 5. RSA 2048 is the default; add `--algorithm p256` for ECC if the applet's key configuration allows it.
+   `java -jar gp.jar -l` then lists the applet `A000000308000010000100`.
+5. Personalise it. A new OpenFIPS201 has no data objects and no keys. From the folder that holds `gp.jar`, run `scripts/openfips201-personalise.cmd` from this repository on Windows, or `sh scripts/openfips201-personalise.sh` on macOS and Linux. It creates the data objects and keys of OpenFIPS201's NIST profile ([Applet Pre-Personalisation](https://openfips201.atlassian.net/wiki/spaces/OD/pages/622661)), sets the 9B administrative key to the PIV default that most PIV tools assume, Triple DES `010203040506070801020304050607080102030405060708`, and sets the PIN to `123456` and the PUK to `12345678`. OpenFIPS201 takes these commands only inside a GlobalPlatform secure channel with encryption and MAC ([Applet Security Personalisation](https://openfips201.atlassian.net/wiki/spaces/OD/pages/852065)), so the script is a single GlobalPlatformPro command that opens one. GlobalPlatformPro does not show the card's answers to them; the next step shows whether they took.
+
+   Keep these defaults to test cards. Anyone who holds a card that still has the default GlobalPlatform key can open the same secure channel and set a new PIN without the old one.
+6. Give 9A a key and a certificate with the 9B key from step 5. RSA 2048 is the default; the NIST profile also allows ECC P-256 in 9A (`--algorithm p256`).
 
    ```
-   cargo run -p pqpki -- certify --reader auto --management-key 010203040506070801020304050607080102030405060708
+   cargo run -p pqpki -- certify --dir mypki --reader auto --management-key 010203040506070801020304050607080102030405060708
    ```
 
    A PIV tool works too (OpenFIPS201's documentation names the Yubikey PIV Tool, OpenSC and pivy), as long as the certificate comes from a CA in `classical_trust_anchors`.
+7. Take the card out and put it back. Windows reads a card as it goes in, and OpenFIPS201 drops the rest of a long answer when another program's command comes in between, so the bridge holds the card while it reads it. `pqpki inspect` lists the card's keys and grades it.

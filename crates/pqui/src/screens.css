@@ -158,6 +158,9 @@ a.fox-button { text-decoration: none; }
 .pq-warn__kicker { color: var(--fox-alert); }
 .pq-warn__title { margin: 0; overflow-wrap: anywhere; }
 .pq-warn__words .fox-body { color: var(--fox-muted); }
+/* The same over a card that holds up: the sign and the rule in the ok ink. */
+.pq-warn--ok { border-color: var(--fox-ok); }
+.pq-warn--ok .pq-warn__sign, .pq-warn--ok .pq-warn__kicker { color: var(--fox-ok); }
 .pq-stat__value--small { font-size: 28px; letter-spacing: -0.6px; }
 .pq-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); border-bottom: var(--fox-hairline) solid var(--fox-line); }
 .pq-tile { display: flex; flex-direction: column; gap: var(--fox-space-2); padding: var(--fox-space-5); border-right: var(--fox-hairline) solid var(--fox-line); border-top: var(--fox-hairline) solid var(--fox-line); }
@@ -190,6 +193,7 @@ a.fox-button { text-decoration: none; }
 .pq-steps .fox-label { flex: 0 0 24px; color: var(--fox-muted); }
 .pq-steps .fox-body { max-width: var(--fox-measure); }
 .pq-steps a { color: var(--fox-text); }
+.pq-steps--needs .fox-label { flex-basis: 40px; color: var(--fox-text); }
 .pq-steps--path { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .pq-steps--path li { border-top: 0; border-right: var(--fox-hairline) solid var(--fox-line); }
 .pq-steps--path li:last-child { border-right: 0; }
@@ -197,6 +201,16 @@ a.fox-button { text-decoration: none; }
 .pq-verdict { font-size: 17px; padding-bottom: var(--fox-space-2); }
 .pq-rank--score { border-top: var(--fox-hairline) solid var(--fox-line); margin-top: var(--fox-space-4); }
 .pq-rank--score .pq-rank__row { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 64px; }
+/* Two columns side by side, as the card check sets the card's details beside its score; one
+   under the other on a narrow screen. In a column the score's bars go under their words. */
+.pq-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pq-columns > div + div { border-left: var(--fox-hairline) solid var(--fox-line); }
+.pq-columns .pq-rank--score .pq-rank__row { grid-template-columns: minmax(0, 1fr) 64px; }
+.pq-columns .pq-rank__track { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 960px) {
+  .pq-columns { grid-template-columns: minmax(0, 1fr); }
+  .pq-columns > div + div { border-left: 0; }
+}
 .pq-scroll { overflow-x: auto; }
 .pq-keys, .pq-compare { width: 100%; border-collapse: collapse; }
 .pq-keys th, .pq-keys td, .pq-compare th, .pq-compare td { padding: var(--fox-space-4) var(--fox-space-5); border-bottom: var(--fox-hairline) solid var(--fox-line); text-align: left; vertical-align: top; }

@@ -204,6 +204,22 @@ impl CardSession {
             .ok_or_else(|| CardError::Card("the card session is closed".into()))
     }
 
+    /// Read the card with no other program's commands in between, the PIV
+    /// application selected again first. Windows reads a card as it goes in,
+    /// and on some cards (OpenFIPS201 among them) a command of its own
+    /// between a GET DATA and the GET RESPONSE for the rest ends the answer,
+    /// so a certificate would seem to be missing. `read` is a closure, as a
+    /// function such as `discover` is not general enough to be passed as is.
+    fn held<R>(
+        &mut self,
+        read: impl FnOnce(&mut PivClient<&mut dyn Transport>) -> Result<R, pqpiv_host::CardError>,
+    ) -> Result<R, CardError> {
+        Ok(self.client()?.exclusive(|card| {
+            card.reselect()?;
+            read(card)
+        })?)
+    }
+
     /// The reader's name, for logs.
     pub fn reader(&self) -> &str {
         &self.reader
@@ -215,7 +231,7 @@ impl CardSession {
 
     fn card_key(&mut self) -> Result<&CardKey, CardError> {
         if self.key.is_none() {
-            let key = pqpiv_host::sign_in_key(self.client()?)?;
+            let key = self.held(|card| pqpiv_host::sign_in_key(&mut *card))?;
             self.key = Some(key.ok_or(CardError::NotEnrolled)?);
         }
         Ok(self.key.as_ref().expect("read above"))
@@ -231,7 +247,7 @@ impl CardSession {
     /// the keys it signs in with and every key with a certificate a PIV
     /// reader can see. A certificate this bridge cannot read is left out.
     pub fn inventory(&mut self) -> Result<Inventory, CardError> {
-        let found = pqpiv_host::discover(self.client()?)?;
+        let found = self.held(|card| pqpiv_host::discover(&mut *card))?;
         Ok(Inventory {
             sign_in: found
                 .sign_in_keys()
@@ -246,7 +262,7 @@ impl CardSession {
     /// Every key the card could sign in with, post-quantum first, for a
     /// certificate chooser.
     pub fn candidates(&mut self) -> Result<Vec<SignInKey>, CardError> {
-        let keys = pqpiv_host::sign_in_keys(self.client()?)?;
+        let keys = self.held(|card| pqpiv_host::sign_in_keys(&mut *card))?;
         if keys.is_empty() {
             return Err(CardError::NotEnrolled);
         }
@@ -256,7 +272,8 @@ impl CardSession {
     /// Sign in with the key at `key_reference` (BA or 9A) and not the
     /// card's first.
     pub fn choose(&mut self, key_reference: u8) -> Result<(), CardError> {
-        let key = pqpiv_host::sign_in_keys(self.client()?)?
+        let key = self
+            .held(|card| pqpiv_host::sign_in_keys(&mut *card))?
             .into_iter()
             .find(|key| key.key_reference == key_reference)
             .ok_or(CardError::NotEnrolled)?;

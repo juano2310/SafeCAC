@@ -210,6 +210,12 @@ pub struct Part {
     pub out_of: u8,
     /// Why, in a sentence.
     pub why: String,
+    /// What would earn the points it is missing, in a sentence; none at
+    /// full marks.
+    pub fix: Option<String>,
+    /// Whether the part is about holding up against a quantum computer
+    /// (sign-in and encryption), rather than against today's attacks.
+    pub quantum: bool,
 }
 
 /// A card's score out of 100, in four parts.
@@ -250,6 +256,8 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
             earned: 40,
             out_of: 40,
             why: format!("Signs in with {}.", key.algorithm),
+            fix: None,
+            quantum: true,
         },
         Some(key) => Part {
             name: "Quantum-safe sign-in",
@@ -259,6 +267,11 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
                 "Signs in with {}, but its certificate is signed with {}, which a quantum computer could forge.",
                 key.algorithm, key.signed_with
             ),
+            fix: Some(format!(
+                "A sign-in certificate signed with ML-DSA. The {} key is quantum-safe, but a certificate signed with {} could be forged to stand in for it.",
+                key.algorithm, key.signed_with
+            )),
+            quantum: true,
         },
         None => Part {
             name: "Quantum-safe sign-in",
@@ -268,6 +281,11 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
                 Some(key) => format!("Signs in with {}, which a quantum computer could forge.", key.algorithm),
                 None => "No sign-in key.".to_owned(),
             },
+            fix: Some(
+                "An ML-DSA-87 sign-in key, with its certificate signed with ML-DSA. No quantum computer can forge a sign-in made with it."
+                    .to_owned(),
+            ),
+            quantum: true,
         },
     };
 
@@ -278,6 +296,8 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
             earned: 30,
             out_of: 30,
             why: format!("Encrypts with {}: a recording made today stays secret.", key.algorithm),
+            fix: None,
+            quantum: true,
         },
         None => Part {
             name: "Quantum-safe encryption",
@@ -290,6 +310,11 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
                 ),
                 None => "No encryption key.".to_owned(),
             },
+            fix: Some(
+                "An ML-KEM-1024 encryption key, so mail and files encrypted to the card today stay secret once a quantum computer exists."
+                    .to_owned(),
+            ),
+            quantum: true,
         },
     };
 
@@ -306,6 +331,8 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
             earned: 20,
             out_of: 20,
             why: "No classical keys to attack.".to_owned(),
+            fix: None,
+            quantum: false,
         },
         Some((bits, key)) => Part {
             name: "Strength today",
@@ -331,6 +358,18 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
             } else {
                 format!("Weakest key: {}, {bits}-bit strength.", key.algorithm)
             },
+            fix: match bits {
+                128.. => None,
+                0 => Some(format!(
+                    "A key this check knows in place of {}: RSA 3072, or ECC P-256 or stronger.",
+                    key.algorithm
+                )),
+                _ => Some(format!(
+                    "RSA 3072, or ECC P-256 or stronger, in place of {}, for as long as the card needs classical keys. NIST disallows them all after {DISALLOWED_AFTER}.",
+                    key.algorithm
+                )),
+            },
+            quantum: false,
         },
     };
 
@@ -349,6 +388,16 @@ pub fn score(slots: &[LinkedSlot], today: &str) -> Option<Score> {
             (n, 0) => format!("{n} expired."),
             (n, m) => format!("{n} expired, {m} signed with SHA-1 or MD5."),
         },
+        fix: match (expired, weak) {
+            (0, 0) => None,
+            (0, _) => Some("Certificates reissued with SHA-256 or stronger, in place of SHA-1 or MD5.".to_owned()),
+            (_, 0) => Some("Its expired certificates renewed.".to_owned()),
+            _ => Some(
+                "Its expired certificates renewed, and those signed with SHA-1 or MD5 reissued with SHA-256 or stronger."
+                    .to_owned(),
+            ),
+        },
+        quantum: false,
     };
 
     let parts = vec![sign_in, encryption, today_part, certificates];
@@ -455,6 +504,23 @@ mod tests {
         assert_eq!(cac.parts.iter().map(|p| p.earned).collect::<Vec<_>>(), [0, 0, 10, 10]);
         assert!(!cnsa2(&dod_cac()));
         assert!(summary(&dod_cac()).starts_with("Every key"));
+        // What each would need: nothing for the SafeCAC card; for the CAC,
+        // both quantum-safe keys, then stronger classical ones.
+        assert!(safecac.parts.iter().all(|p| p.fix.is_none()));
+        let missing: Vec<(&str, bool)> = cac
+            .parts
+            .iter()
+            .filter(|p| p.fix.is_some())
+            .map(|p| (p.name, p.quantum))
+            .collect();
+        assert_eq!(
+            missing,
+            [
+                ("Quantum-safe sign-in", true),
+                ("Quantum-safe encryption", true),
+                ("Strength today", false)
+            ]
+        );
     }
 
     #[test]

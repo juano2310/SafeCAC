@@ -13,6 +13,7 @@ pub mod enrollment;
 pub mod identity;
 pub mod issue;
 pub mod oids;
+pub mod request;
 pub mod scorecard;
 pub mod store;
 pub mod validate;

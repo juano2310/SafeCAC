@@ -121,16 +121,19 @@ fn spki_der(cert: &Certificate) -> Option<Vec<u8>> {
 
 /// ECDSA with the hash that matches the curve, or RSA PKCS #1 v1.5 with SHA-256.
 fn classical_verify(issuer: &Certificate, alg: ObjectIdentifier, tbs: &[u8], signature: &[u8]) -> bool {
+    spki_der(issuer).is_some_and(|spki| classical_verify_key(&spki, alg, tbs, signature))
+}
+
+/// [`classical_verify`] with the signer's public key as DER
+/// SubjectPublicKeyInfo, such as a certificate request's own.
+pub(crate) fn classical_verify_key(spki: &[u8], alg: ObjectIdentifier, tbs: &[u8], signature: &[u8]) -> bool {
     use p384::pkcs8::DecodePublicKey;
     use sha2::Digest;
-    let Some(spki) = spki_der(issuer) else {
-        return false;
-    };
     match alg {
         oids::ECDSA_WITH_SHA384 => {
             use p384::ecdsa::signature::Verifier;
             let (Ok(key), Ok(sig)) = (
-                p384::ecdsa::VerifyingKey::from_public_key_der(&spki),
+                p384::ecdsa::VerifyingKey::from_public_key_der(spki),
                 p384::ecdsa::Signature::from_der(signature),
             ) else {
                 return false;
@@ -140,7 +143,7 @@ fn classical_verify(issuer: &Certificate, alg: ObjectIdentifier, tbs: &[u8], sig
         oids::ECDSA_WITH_SHA256 => {
             use p256::ecdsa::signature::Verifier;
             let (Ok(key), Ok(sig)) = (
-                p256::ecdsa::VerifyingKey::from_public_key_der(&spki),
+                p256::ecdsa::VerifyingKey::from_public_key_der(spki),
                 p256::ecdsa::Signature::from_der(signature),
             ) else {
                 return false;
@@ -148,7 +151,7 @@ fn classical_verify(issuer: &Certificate, alg: ObjectIdentifier, tbs: &[u8], sig
             key.verify(tbs, &sig).is_ok()
         }
         oids::SHA256_WITH_RSA => {
-            let Ok(key) = rsa::PublicKey::from_public_key_der(&spki) else {
+            let Ok(key) = rsa::PublicKey::from_public_key_der(spki) else {
                 return false;
             };
             rsa::traits::PublicKeyParts::size(&key) >= 256

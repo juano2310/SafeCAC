@@ -345,6 +345,19 @@ pub fn issue_card_cert(
     public: &PublicKey,
     days: u64,
 ) -> Result<Certificate, Error> {
+    issue_card_cert_for_key(issuer, holder, slot, alg, spki_from_card(alg, public)?, days)
+}
+
+/// [`issue_card_cert`] for a key given as SubjectPublicKeyInfo, such as a
+/// certificate request's.
+pub fn issue_card_cert_for_key(
+    issuer: Issuer<'_>,
+    holder: &CardHolder,
+    slot: Slot,
+    alg: Algorithm,
+    public: SubjectPublicKeyInfoOwned,
+    days: u64,
+) -> Result<Certificate, Error> {
     holder.check()?;
     if !slot.allows(alg) {
         return Err(format!("slot {:02X} cannot hold {}", slot.id(), alg.name()).into());
@@ -404,7 +417,7 @@ pub fn issue_card_cert(
         Some(issuer.certificate()),
         issuer.signer(),
         subject,
-        spki_from_card(alg, public)?,
+        public,
         days,
         extensions,
     )

@@ -1,6 +1,6 @@
 # Test cards
 
-Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrived in December 2026. Of what follows, only the PIVKey without a certificate has been tried on a real card.
+Two kinds of off-the-shelf PIV cards test SafeCAC's sign-in on a real reader, beside the YubiKey: NXP JCOP 4 J3R180 Java Cards with the open-source OpenFIPS201 PIV applet, and Taglio PIVKey C915 cards. Both work in the Identiv SCR3310. The cards arrived in December 2026. Of what follows, only `pqpki certify` on the PIVKey without a certificate has been tried on a real card.
 
 ## Trying a test card
 
@@ -41,6 +41,34 @@ Taglio's support pages give the defaults: user PIN `000000` and an Admin Key of 
 
 - **With the device certificate.** Taglio's [admin kit](https://pivkey.zendesk.com/hc/en-us/articles/203863995-PIVKey-Admin-Installer) includes the CA root certificates for the certificate that comes on the card. Its PIN is `000000`. Taglio lists a newer admin kit for the C915 on its [support site](https://pivkey.zendesk.com/hc/en-us/categories/200284639-PIVKey-Technical-Support).
 - **Without one.** `pqpki certify` cannot give it one. The card will not start management key authentication on 9B under any PIV algorithm (03, 00, 08, 0A and 0C all get 6A86), so its Admin Key is out of reach of standard PIV commands; Taglio's own Windows tools load its certificates. `pqpki certify` finds this out without sending a key, so no try is spent. For a blank card that SafeCAC can certify, use a J3R180.
+
+  Taglio's driver still makes a key on the card for Windows, so the card gets the same 9A certificate another way, with the PIVKey Admin Tools installed. Make a request for a key on the card; Windows asks for the PIN. Save this as `pivkey.inf`:
+
+  ```
+  [Version]
+  Signature="$Windows NT$"
+
+  [NewRequest]
+  Subject = "CN=PIVKey"
+  KeyAlgorithm = RSA
+  KeyLength = 2048
+  HashAlgorithm = sha256
+  ProviderName = "Microsoft Smart Card Key Storage Provider"
+  KeySpec = 0
+  KeyUsage = 0x80
+  RequestType = PKCS10
+  Exportable = FALSE
+  ```
+
+  Then, from the repository's folder:
+
+  ```
+  certreq -new pivkey.inf pivkey.csr
+  cargo run -p pqpki -- sign-request --dir deploy/hosted-pki --request pivkey.csr --surname RISSO --given-name JUAN
+  certreq -accept -user pivkey.cer
+  ```
+
+  `pqpki sign-request` checks the request's signature, takes the holder from its options, not the request, and prints the grade the card check gives that key. Last, put the certificate in 9A, where PIV software and the bridge look for it ([PIV Certificate Mapping](https://pivkey.zendesk.com/hc/en-us/articles/203862405-PIV-Certificate-Mapping)): `pivkeytool --listmd` lists the card's certificates (`kxc00`, `kxc01` and so on), `pivkeytool --mappiv9a kxc00 --userpin "000000"` maps one to 9A, and `pivkeytool --listpiv` shows the mapping. `--mapdefault` would put the first certificate in 9E. `pqpki inspect` then lists the card's keys and grades it.
 
 ## NXP J3R180 with OpenFIPS201
 

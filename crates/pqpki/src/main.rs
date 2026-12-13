@@ -122,9 +122,40 @@ enum Command {
         #[arg(long, default_value_t = 365)]
         days: u64,
     },
-    /// List what a card in a PC/SC reader holds: the certificate in each
-    /// classical PIV slot, or why there is none, and what the bridge would
-    /// offer to sign in with. Reads only; needs no key or PIN.
+    /// Issue the PIV authentication certificate for a key another program
+    /// made on a card, from its certificate request. For cards such as the
+    /// PIVKey C915, which only their maker's software can put keys and
+    /// certificates on: make the request with `certreq -new`, sign it here,
+    /// load the certificate with `certreq -accept` or the maker's tool. The
+    /// request's own signature is checked; the holder comes from the options
+    /// below, never from the request. Needs no card.
+    SignRequest {
+        #[arg(long, default_value = "demo/pki")]
+        dir: PathBuf,
+        /// The request: PEM, as certreq -new writes it, or DER.
+        #[arg(long)]
+        request: PathBuf,
+        /// Where to write the certificate, in PEM. The request's name with
+        /// .cer by default.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = "DOE")]
+        surname: String,
+        #[arg(long, default_value = "JOHN")]
+        given_name: String,
+        #[arg(long, default_value = "Q")]
+        middle_name: Option<String>,
+        /// Ten digits.
+        #[arg(long, default_value = "1234567890")]
+        edipi: String,
+        #[arg(long, default_value = "john.doe@safecac.test")]
+        email: Option<String>,
+        #[arg(long, default_value_t = 365)]
+        days: u64,
+    },
+    /// List what a card in a PC/SC reader holds, every key with a
+    /// certificate and what the bridge would offer to sign in with, and grade
+    /// it the way the card check does. Reads only; needs no key or PIN.
     Inspect {
         /// The PC/SC reader: its name, a part of its name that only it has,
         /// its index, or auto for the first reader with a card in it.
@@ -290,7 +321,101 @@ fn main() -> Result<()> {
         }
         Command::Show { dir, card, state } => show(&dir, &card, state.as_deref()),
         Command::Inspect { reader } => inspect(&reader),
+        Command::SignRequest {
+            dir,
+            request,
+            out,
+            surname,
+            given_name,
+            middle_name,
+            edipi,
+            email,
+            days,
+        } => {
+            let holder = CardHolder {
+                surname,
+                given_name,
+                middle_name,
+                edipi,
+                email,
+            };
+            sign_request(&dir, &request, out.as_deref(), &holder, days)
+        }
     }
+}
+
+fn sign_request(dir: &Path, request_path: &Path, out: Option<&Path>, holder: &CardHolder, days: u64) -> Result<()> {
+    use der::EncodePem;
+    pki_folder(dir)?;
+    let ca = store::read_certs(&dir.join(CLASSICAL_ID_CA))
+        .map_err(boxed)
+        .context("run `pqpki init --if-missing` to add the classical CAs")?;
+    let ca_key = store::read_ecc_key(&dir.join("classical-id-ca.key")).map_err(boxed)?;
+    let (anchors, intermediates) = read_anchors(dir, CLASSICAL_ROOT, CLASSICAL_ID_CA)?;
+    let bytes = std::fs::read(request_path).with_context(|| format!("reading {}", request_path.display()))?;
+    let request = pqpki::request::read(&bytes)
+        .map_err(boxed)
+        .with_context(|| format!("{} is not a certificate request", request_path.display()))?;
+    let algorithm = pqpki::request::check(&request).map_err(boxed)?;
+    let certificate =
+        pqpki::request::issue(Issuer::Classical(&ca_key, &ca[0]), holder, &request, days).map_err(boxed)?;
+    pqpki::validate_classical_chain(
+        &certificate,
+        &intermediates,
+        &anchors,
+        validate::now(),
+        &[oids::EKU_CLIENT_AUTH],
+    )
+    .context("the new certificate does not validate")?;
+    let out = out
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| request_path.with_extension("cer"));
+    std::fs::write(&out, certificate.to_pem(der::pem::LineEnding::CRLF)?)
+        .with_context(|| format!("writing {}", out.display()))?;
+
+    println!("Request for an {} key, signed with that key", algorithm.name());
+    println!("Certified for {} as 9A, PIV authentication", holder.common_name());
+    println!("Wrote {}", out.display());
+    print_grade(
+        &[pqpki::scorecard::slot_of(0x9A, algorithm.name(), false, &certificate)],
+        "This key",
+    );
+    println!("Load it onto the card with certreq -accept or the card maker's tool,");
+    println!("then run pqpki inspect to grade the whole card.");
+    Ok(())
+}
+
+/// The grade the card check gives these keys, with how it is made.
+fn print_grade(slots: &[pqpki::enrollment::LinkedSlot], what: &str) {
+    use pqpki::scorecard;
+    let now = der::DateTime::from_unix_duration(validate::now()).ok();
+    let today = now
+        .map(|t| format!("{:04}-{:02}-{:02}", t.year(), t.month(), t.day()))
+        .unwrap_or_default();
+    match scorecard::score(slots, &today) {
+        None => println!("Grade     nothing to score: no certificates a PIV reader can see"),
+        Some(score) => {
+            println!("Grade     {}, {} of 100. {what}:", score.grade(), score.points);
+            for part in &score.parts {
+                println!("  {:>2}/{:<2} {:<24} {}", part.earned, part.out_of, part.name, part.why);
+            }
+            println!("  {}", scorecard::summary(slots));
+        }
+    }
+}
+
+/// The PKI folder, or an error that names where it was looked for.
+fn pki_folder(dir: &Path) -> Result<()> {
+    if !dir.is_dir() {
+        bail!(
+            "no PKI folder at {} (from the folder you ran this in, {}); give --dir the PKI's full path",
+            dir.display(),
+            std::env::current_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+        );
+    }
+    Ok(())
 }
 
 fn inspect(reader: &str) -> Result<()> {
@@ -316,14 +441,42 @@ fn inspect(reader: &str) -> Result<()> {
             Err(CardError::Malformed) => "a data object this tool cannot read".to_owned(),
             Err(e) => return Err(e.into()),
         };
-        println!("  {:02X} {:<20} {found}", slot.id(), slot.name());
+        println!("  {:02X} {:<32} {found}", slot.id(), slot.name());
     }
-    let keys = pqpiv_host::sign_in_keys(&mut card)?;
+    let found = pqpiv_host::discover(&mut card)?;
+    for key in found.keys.iter().filter(|key| key.profile.is_some()) {
+        println!(
+            "  {:02X} {:<32} {}",
+            key.key_reference,
+            pqpki::scorecard::slot_name(key.key_reference),
+            key.key_name
+        );
+    }
+    let keys = found.sign_in_keys();
     if keys.is_empty() {
         println!("Sign-in   none: the bridge offers nothing from this card, and needs a certificate in 9A");
     } else {
         println!("Sign-in   {} certificate(s) the bridge offers", keys.len());
     }
+    let slots: Vec<_> = found
+        .keys
+        .iter()
+        .filter_map(|key| {
+            let cert = store::cert_from_der(&key.certificate).ok()?;
+            let name = if key.is_post_quantum() {
+                key.key_name.clone()
+            } else {
+                key_name(&cert)
+            };
+            Some(pqpki::scorecard::slot_of(
+                key.key_reference,
+                &name,
+                key.is_post_quantum(),
+                &cert,
+            ))
+        })
+        .collect();
+    print_grade(&slots, "Every key on the card");
     Ok(())
 }
 
@@ -407,15 +560,7 @@ fn certify(
     days: u64,
     replace: bool,
 ) -> Result<()> {
-    if !dir.is_dir() {
-        bail!(
-            "no PKI folder at {} (from the folder you ran this in, {}); give --dir the PKI's full path",
-            dir.display(),
-            std::env::current_dir()
-                .map(|d| d.display().to_string())
-                .unwrap_or_default()
-        );
-    }
+    pki_folder(dir)?;
     let ca = store::read_certs(&dir.join(CLASSICAL_ID_CA))
         .map_err(boxed)
         .context("run `pqpki init --if-missing` to add the classical CAs")?;

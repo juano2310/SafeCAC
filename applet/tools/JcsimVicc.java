@@ -1,7 +1,8 @@
 /*
  * Connect SafeCAC's tools to Oracle's Java Card Simulator.
  *
- * Copyright 2026 SafeCAC. Licensed under the Apache License, Version 2.0.
+ * Copyright 2026 Juan Pablo Risso and the SafeCAC contributors.
+ * Licensed under the Apache License, Version 2.0.
  */
 
 import java.io.DataInputStream;

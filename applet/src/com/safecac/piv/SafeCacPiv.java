@@ -3,7 +3,8 @@
  * the classical ones, for any Java Card that implements the Java Card 3.2
  * post-quantum Preview Features (ML-DSA and ML-KEM).
  *
- * Copyright 2026 SafeCAC. Licensed under the Apache License, Version 2.0.
+ * Copyright 2026 Juan Pablo Risso and the SafeCAC contributors.
+ * Licensed under the Apache License, Version 2.0.
  */
 package com.safecac.piv;
 

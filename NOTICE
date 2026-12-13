@@ -3,3 +3,11 @@ Copyright 2026 Juan Pablo Risso and the SafeCAC contributors
 
 This product includes software developed at SafeCAC (https://safecac.com).
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+scripts/openfips201-personalise.sh and scripts/openfips201-personalise.cmd
+contain the data object and key definitions of OpenFIPS201's NIST profile
+(https://github.com/makinako/OpenFIPS201), Copyright (c) 2017 Commonwealth of
+Australia, under the MIT License; both files carry its full text.
+
+The third-party Rust crates built into SafeCAC's programs keep their own
+licenses and copyright notices: see THIRD-PARTY-LICENSES.md.

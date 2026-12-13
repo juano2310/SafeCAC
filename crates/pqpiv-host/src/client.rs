@@ -304,10 +304,14 @@ impl<T: Transport> PivClient<T> {
         self.select_application()
     }
 
-    /// SELECT is short on every card: an AID and a small answer.
+    /// SELECT is short on every card, even one that takes extended APDUs: an
+    /// AID and a small answer, and on a Java Card the runtime, not the
+    /// applet, reads it, and refuses it extended (67 00).
     fn select_application(&mut self) -> Result<(), CardError> {
-        let answer = self.exchange(0xA4, 0x04, 0x00, &PIV_AID, true)?;
-        self.application = Application::parse(&answer);
+        let mode = std::mem::replace(&mut self.mode, ApduMode::Short);
+        let answer = self.exchange(0xA4, 0x04, 0x00, &PIV_AID, true);
+        self.mode = mode;
+        self.application = Application::parse(&answer?);
         Ok(())
     }
 

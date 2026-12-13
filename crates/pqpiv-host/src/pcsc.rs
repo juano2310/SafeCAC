@@ -26,6 +26,9 @@ fn error(e: pcsc::Error, what: &str) -> io::Error {
     };
     let hint = match e {
         E::NoService | E::ServiceStopped => " (is the PC/SC service, pcscd, running?)",
+        E::ProtoMismatch | E::SharingViolation => {
+            " (another program is holding the card: close it, or unplug the reader and plug it in again)"
+        }
         _ => "",
     };
     io::Error::new(kind, format!("{what}: {e}{hint}"))
@@ -42,6 +45,32 @@ pub fn list_readers() -> io::Result<Vec<String>> {
         .list_readers_owned()
         .map_err(|e| error(e, "listing readers"))?;
     Ok(names.into_iter().map(|n| n.to_string_lossy().into_owned()).collect())
+}
+
+/// Every reader, with whether it holds a card that answered at power-up, as
+/// PC/SC tracks it: nothing is sent to the card and no connection is made.
+pub fn reader_states() -> io::Result<Vec<(String, bool)>> {
+    let ctx = context()?;
+    let names = ctx.list_readers_owned().map_err(|e| error(e, "listing readers"))?;
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut states: Vec<ReaderState> = names
+        .iter()
+        .map(|n| ReaderState::new(n.clone(), State::UNAWARE))
+        .collect();
+    ctx.get_status_change(Duration::ZERO, &mut states)
+        .map_err(|e| error(e, "reading reader states"))?;
+    Ok(states
+        .iter()
+        .map(|s| {
+            let state = s.event_state();
+            (
+                s.name().to_string_lossy().into_owned(),
+                state.contains(State::PRESENT) && !state.contains(State::MUTE),
+            )
+        })
+        .collect())
 }
 
 /// The first reader, in PC/SC's order, with a card in it.

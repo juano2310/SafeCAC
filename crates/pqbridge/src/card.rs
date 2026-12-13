@@ -387,17 +387,12 @@ mod pcsc {
         PcscTransport::connect(&name).map_err(|e| CardError::NoReader(e.to_string()))
     }
 
-    /// Every reader, with whether a card answers in it.
+    /// Every reader, with whether it has a card in it. PC/SC says so without
+    /// a connection to the card: the link asks four times a second, and
+    /// connecting that often gets in the way of Windows reading a card that
+    /// has just gone in, or of another program using it.
     pub fn readers() -> Result<Vec<(String, bool)>, String> {
-        let readers = list_readers().map_err(|e| e.to_string())?;
-        Ok(readers
-            .into_iter()
-            .map(|name| {
-                // Connect and leave the card as it was: no reset.
-                let present = PcscTransport::connect(&name).and_then(|t| t.disconnect(false)).is_ok();
-                (name, present)
-            })
-            .collect())
+        pqpiv_host::pcsc::reader_states().map_err(|e| e.to_string())
     }
 }
 
@@ -430,7 +425,8 @@ mod pcsc {
     }
 }
 
-/// Every PC/SC reader and whether a card answers in it, for `--list-readers`.
+/// Every PC/SC reader and whether it has a card in it, for `--list-readers`
+/// and the link.
 pub fn pcsc_readers() -> Result<Vec<(String, bool)>, String> {
     pcsc::readers()
 }

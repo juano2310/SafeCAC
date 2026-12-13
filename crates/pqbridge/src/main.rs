@@ -1,7 +1,8 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, ValueEnum};
 use pqbridge::hosted::{self, Enrollment};
 use pqbridge::{ApduMode, Bridge, BridgeConfig, CardReader};
@@ -115,6 +116,7 @@ async fn main() -> Result<()> {
     }
     let mut listen = args.listen.unwrap_or(SocketAddr::from(([127, 0, 0, 1], 7443)));
     let mut link = None;
+    let mut next_step = None;
     let config = match &args.hosted {
         Some(url) => {
             let enrollment = Enrollment {
@@ -140,7 +142,10 @@ async fn main() -> Result<()> {
                 ),
                 Some(_) => {}
             }
-            eprintln!("pqbridge: open {} and choose \"connect your card reader\"", info.demo);
+            next_step = Some(format!(
+                "pqbridge: open {} and choose \"connect your card reader\"",
+                info.demo
+            ));
             link = (!info.link.is_empty()).then(|| (info.link.clone(), format!("{}/link", info.demo)));
             config
         }
@@ -163,11 +168,80 @@ async fn main() -> Result<()> {
         }
     };
     let bridge = Bridge::new(config, listen)?;
+    let listener = listen_on(listen).await?;
+    if let Some(next_step) = next_step {
+        eprintln!("{next_step}");
+    }
     if let Some((link_url, link_page)) = link {
         bridge.link_to(link_url, link_page);
     }
-    let listener = tokio::net::TcpListener::bind(listen)
-        .await
-        .with_context(|| format!("binding {listen}"))?;
     bridge.serve(listener).await
+}
+
+/// Listen on `listen`, or say plainly why the bridge cannot: most often
+/// another bridge already runs there, started from the shortcut or a
+/// terminal earlier.
+async fn listen_on(listen: SocketAddr) -> Result<tokio::net::TcpListener> {
+    match tokio::net::TcpListener::bind(listen).await {
+        Ok(listener) => Ok(listener),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            if bridge_at(listen).await {
+                bail!(
+                    "a SafeCAC bridge is already running at http://{listen}. Use that one, or close its window \
+                     (Ctrl+C) and start this one again."
+                );
+            }
+            bail!("another program is using {listen}, where the bridge listens. Close it, then start the bridge again.")
+        }
+        Err(e) => Err(e).with_context(|| format!("listening on {listen}")),
+    }
+}
+
+/// Whether a SafeCAC bridge answers at `listen`: its answer for a path it
+/// does not serve, which asks nothing of the card.
+async fn bridge_at(listen: SocketAddr) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ask = async {
+        let mut stream = tokio::net::TcpStream::connect(listen).await.ok()?;
+        let request = format!("GET /__pqcac/who HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let mut answer = Vec::new();
+        stream.take(64 * 1024).read_to_end(&mut answer).await.ok()?;
+        Some(String::from_utf8_lossy(&answer).contains(pqbridge::NOT_FORWARDED))
+    };
+    tokio::time::timeout(Duration::from_secs(2), ask)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_second_bridge_says_one_is_running() {
+        let first = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listen = first.local_addr().unwrap();
+        let config = BridgeConfig {
+            card: CardReader::Simulator("127.0.0.1:9".into()),
+            apdu: ApduMode::Auto,
+            idp_addr: "127.0.0.1:9".into(),
+            idp_name: "idp.test".into(),
+            anchors: Vec::new(),
+            intermediates: Vec::new(),
+        };
+        tokio::spawn(Bridge::new(config, listen).unwrap().serve(first));
+        let error = listen_on(listen).await.unwrap_err().to_string();
+        assert!(
+            error.starts_with("a SafeCAC bridge is already running at http://127.0.0.1:"),
+            "{error}"
+        );
+
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = other.local_addr().unwrap();
+        let error = listen_on(taken).await.unwrap_err().to_string();
+        assert!(error.starts_with("another program is using 127.0.0.1:"), "{error}");
+    }
 }

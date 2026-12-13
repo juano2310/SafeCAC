@@ -121,6 +121,10 @@ pub struct Forwarded {
     pub body: Bytes,
 }
 
+/// What the bridge says for a path it does not serve; a second bridge looks
+/// for it to tell that one is already running.
+pub const NOT_FORWARDED: &str = "The bridge only forwards single sign-on requests.";
+
 pub struct Bridge {
     config: BridgeConfig,
     allowed_hosts: Vec<String>,
@@ -183,14 +187,7 @@ impl Bridge {
             .route("/__pqcac/cert", post(choose))
             .route("/__pqcac/link", get(link_browser))
             .route("/__pqcac/pin", post(unlock))
-            .fallback(|| async {
-                pages::page(
-                    StatusCode::NOT_FOUND,
-                    "Not found",
-                    "The bridge only forwards single sign-on requests.",
-                    None,
-                )
-            })
+            .fallback(|| async { pages::page(StatusCode::NOT_FOUND, "Not found", NOT_FORWARDED, None) })
             .layer(DefaultBodyLimit::max(MAX_BODY))
             .layer(middleware::from_fn_with_state(self.clone(), check_host))
             .with_state(self.clone())

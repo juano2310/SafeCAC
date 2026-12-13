@@ -108,9 +108,9 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
                     Some(readers) => seen.as_ref() != Some(readers),
                     None => ticks.is_multiple_of(SIMULATOR_REREAD),
                 };
-                let reread = rereads > 0 && ticks.is_multiple_of(REREAD_EVERY);
+                let read = read_now(changed, reported.is_none(), rereads, ticks);
                 ticks = ticks.wrapping_add(1);
-                if changed || reported.is_none() || reread {
+                if let Some(first) = read {
                     // Say at once that a card went in: reading it takes a
                     // moment, and the page should react before that.
                     if let Some(place) = inserted(seen.as_deref(), now.as_deref()).filter(|_| summaries) {
@@ -124,8 +124,7 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
                             Some(cards)
                         }
                         Err(e) => {
-                            let first = changed || reported.is_none();
-                            rereads = if first { if has_card { REREADS } else { 0 } } else { rereads - 1 };
+                            rereads = after_failure(first, has_card, rereads);
                             if rereads == 0 {
                                 log!("link: no card to offer: {e}");
                                 Some(Vec::new())
@@ -149,6 +148,31 @@ async fn run(bridge: &Arc<Bridge>, url: &str, id: &str) -> Result<()> {
                 }
             }
         }
+    }
+}
+
+/// Whether to read the card at this look and, if so, whether as a first read
+/// (a card went in or out, or nothing is reported yet) rather than another
+/// try at a card that has not answered. A card that does not answer is read
+/// again every [`REREAD_EVERY`] looks while `rereads` lasts, and only then.
+fn read_now(changed: bool, unreported: bool, rereads: u32, tick: u32) -> Option<bool> {
+    if changed || (unreported && rereads == 0) {
+        Some(true)
+    } else if rereads > 0 && tick.is_multiple_of(REREAD_EVERY) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The tries left after a read that failed: [`REREADS`] after a first read
+/// of a reader that has a card, one fewer after each try, none when no card
+/// is in a reader to try.
+fn after_failure(first: bool, has_card: bool, rereads: u32) -> u32 {
+    match (first, has_card) {
+        (true, true) => REREADS,
+        (true, false) => 0,
+        (false, _) => rereads.saturating_sub(1),
     }
 }
 
@@ -253,5 +277,26 @@ mod tests {
         assert_eq!(inserted(Some(&empty[..1]), Some(&empty)), Some("YubiKey".to_owned()));
         assert_eq!(inserted(None, Some(&empty)), Some("YubiKey".to_owned()));
         assert_eq!(inserted(Some(&empty), None), None);
+    }
+
+    /// A card that never answers, in the reader when the bridge starts: one
+    /// first read and REREADS more, then "no card" once, and nothing after.
+    #[test]
+    fn a_card_that_never_answers_is_tried_a_while_then_left() {
+        let (mut rereads, mut reported, mut reads, mut firsts) = (0, false, 0, 0);
+        for tick in 0..1000u32 {
+            let Some(first) = read_now(tick == 0, !reported, rereads, tick) else {
+                continue;
+            };
+            reads += 1;
+            firsts += u32::from(first);
+            rereads = after_failure(first, true, rereads);
+            if rereads == 0 {
+                reported = true;
+            }
+        }
+        assert_eq!((firsts, reads, reported), (1, 1 + REREADS, true));
+        // Taken out while being tried: no more tries.
+        assert_eq!(after_failure(true, false, 7), 0);
     }
 }

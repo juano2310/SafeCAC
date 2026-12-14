@@ -4,7 +4,7 @@ The open-source parts of SafeCAC, a post-quantum Common Access Card: a dual-stac
 
 The card is dual-stack. Classical keys sit in the standard slots 9A, 9C, 9D and 9E, as on a CAC today, and ML-DSA-87 and ML-KEM-1024 keys sit beside them in BA, BC, BD and BE, each set certified by its own hierarchy. Systems that only know RSA and ECC keep working while the rest move to post-quantum ([docs/dual-stack.md](docs/dual-stack.md)).
 
-Try it without building anything at [try.safecac.com](https://try.safecac.com/login): a virtual card in the browser, your own simulator, or the card in your reader.
+Try it at [try.safecac.com](https://try.safecac.com/login) with the card in your reader or your own simulator: [check your card](https://try.safecac.com/check) for a score out of 100, then sign in to the demo app.
 
 ## Install
 

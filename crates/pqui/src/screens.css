@@ -235,3 +235,30 @@ a.fox-button { text-decoration: none; }
   .pq-steps--path li { border-right: 0; border-top: var(--fox-hairline) solid var(--fox-line); }
   .pq-rank--score .pq-rank__row { grid-template-columns: minmax(0, 1fr) 64px; }
 }
+
+/* The card check's score: a number that counts up and a bar from 0 to 100,
+   with the grade bands marked under it (check.js fills it). */
+.pq-score { display: flex; flex-direction: column; gap: var(--fox-space-3); margin: var(--fox-space-5); }
+.pq-score__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--fox-space-4); }
+.pq-score__figure { display: flex; align-items: baseline; gap: var(--fox-space-3); }
+.pq-score__value { font-family: var(--font-sans); font-size: 96px; line-height: 0.95; font-weight: 500; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
+.pq-score__of { font-family: var(--font-mono); font-size: 16px; line-height: 1.5; color: var(--fox-muted); }
+.pq-score__bar { position: relative; height: 12px; margin-top: var(--fox-space-2); background: var(--fox-line); }
+.pq-score__fill { position: absolute; top: 0; bottom: 0; left: 0; background: var(--fox-text); transition: width 900ms cubic-bezier(0.33, 1, 0.68, 1); }
+.pq-score__bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fox-bg); }
+.pq-score__scale { position: relative; height: 40px; font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fox-muted); font-variant-numeric: tabular-nums; }
+.pq-score__scale span { position: absolute; }
+.pq-score__tick { top: 0; transform: translateX(-50%); }
+.pq-score__end { top: 0; left: 0; }
+.pq-score__end--max { left: auto; right: 0; }
+.pq-score__band { top: 20px; text-align: center; letter-spacing: 1px; }
+.pq-score__band--here { color: var(--fox-text); }
+.pq-compare__score { display: flex; align-items: baseline; gap: var(--fox-space-3); }
+.pq-meter { display: block; height: 4px; margin-top: var(--fox-space-2); background: var(--fox-line); }
+.pq-meter > span { display: block; height: 100%; background: var(--fox-text); transition: width 900ms cubic-bezier(0.33, 1, 0.68, 1); }
+@media (max-width: 720px) {
+  .pq-score__value { font-size: 72px; letter-spacing: -2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pq-score__fill, .pq-meter > span { transition: none; }
+}

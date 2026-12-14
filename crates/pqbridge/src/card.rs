@@ -169,8 +169,8 @@ pub struct CardSession {
 }
 
 impl CardSession {
-    /// A session with a card behind any transport, such as a virtual card
-    /// held in this process. `name` stands in for the reader's in logs.
+    /// A session with a card behind any transport, such as a card simulated
+    /// in this process. `name` stands in for the reader's in logs.
     pub fn over(transport: Box<dyn Transport + Send>, name: &str, apdu: ApduMode) -> Result<Self, CardError> {
         Ok(Self {
             client: Some(PivClient::select_with(transport, apdu)?),

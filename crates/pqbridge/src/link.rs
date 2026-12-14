@@ -1,5 +1,5 @@
 //! The bridge's link to a hosted service, so the service's own sign-in page
-//! can offer the cards this bridge reaches, beside its virtual card.
+//! can offer the cards this bridge reaches.
 //!
 //! The bridge keeps a WebSocket open to the service and reports its cards'
 //! sign-in certificates whenever a card is inserted or removed: public
@@ -205,8 +205,8 @@ async fn cards(bridge: &Arc<Bridge>, summaries: bool) -> Result<Vec<LinkedCard>,
             let keys: Vec<LinkedKey> = inventory
                 .sign_in
                 .into_iter()
-                // A simulator is a virtual card: the site offers its
-                // post-quantum certificate only, as it does its own.
+                // A simulator offers its post-quantum certificate only: a
+                // classical certificate is for a real card in a reader.
                 .filter(|key| key.post_quantum || !simulator)
                 .map(|key| LinkedKey {
                     holder: key.holder,

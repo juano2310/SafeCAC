@@ -34,7 +34,7 @@ pub fn page(status: StatusCode, title: &str, message: &str, reason: Option<&str>
 
 /// The dialog that asks which of a card's certificates to sign in with: one
 /// row for each, the first chosen. `card` says where the card is, a reader's
-/// name or "Virtual card". The hosted service shows the same dialog over its
+/// name or "simulator at 127.0.0.1:35964". The hosted service shows the same dialog over its
 /// own screen.
 pub fn certificate_dialog(action: &str, pending: &str, card: &str, idp: &str, candidates: &[SignInKey]) -> String {
     let named: Vec<(String, String)> = candidates

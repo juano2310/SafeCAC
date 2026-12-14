@@ -208,7 +208,7 @@ pub struct CertificatePrompt<'a> {
     /// Where the form posts `pending` and `key`, or `cancel` instead.
     pub action: &'a str,
     pub pending: &'a str,
-    /// The card: a reader's name, or "Virtual card".
+    /// The card: a reader's name, or "simulator at 127.0.0.1:35964".
     pub card: &'a str,
     /// What the certificate is for: "Sign in to idp.safecac.test".
     pub purpose: &'a str,
@@ -445,7 +445,7 @@ mod tests {
         let dialog = certificate_prompt(&CertificatePrompt {
             action: "/try/cert",
             pending: "abc",
-            card: "Virtual card",
+            card: "simulator at 127.0.0.1:35964",
             purpose: "Sign in to idp.safecac.test",
             choices: &choices,
         });

@@ -23,7 +23,7 @@ Sign-in needs the SafeCAC identity provider, which is not in this repository: tr
 cargo run -p pqbridge -- --hosted https://try.safecac.com --reader auto
 ```
 
-Open https://try.safecac.com/login and choose "connect your card reader". The card's certificates show in the chooser beside the service's virtual card, and the bridge asks for the PIN on your machine. A card without post-quantum keys signs the TLS handshake with its classical 9A key ([Architecture](architecture.md#any-makers-card)). The test service signs in only cards whose certificates come from its own test CA; a card certified by your own PKI shows in the chooser and is refused with the reason `untrusted_chain`. To have a test card certified for try.safecac.com, write to alpha@safecac.com.
+Open https://try.safecac.com/login and choose "connect your card reader". The card's certificates show in the chooser, and the bridge asks for the PIN on your machine. A card without post-quantum keys signs the TLS handshake with its classical 9A key ([Architecture](architecture.md#any-makers-card)). The test service signs in only cards whose certificates come from its own test CA; a card certified by your own PKI shows in the chooser and is refused with the reason `untrusted_chain`. To have a test card certified for try.safecac.com, write to alpha@safecac.com.
 
 ## Giving a card a certificate
 

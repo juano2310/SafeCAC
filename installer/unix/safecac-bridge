@@ -1,5 +1,0 @@
-#!/bin/sh
-# The SafeCAC bridge for the hosted demo: the card in your reader, linked to
-# the sign-in screen. SAFECAC_URL picks another service.
-exec pqbridge --hosted "${SAFECAC_URL:-https://try.safecac.com}" --reader auto \
-  --save-pki "${HOME}/.safecac/hosted-pki" "$@"

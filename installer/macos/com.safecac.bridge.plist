@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The SafeCAC bridge in the background, started for each user who signs in
+  (installed in /Library/LaunchAgents). launchd starts it again if it fails.
+  After pqbridge stop it exits cleanly and stays stopped until the user next
+  signs in or runs pqbridge start. See docs/bridge.md.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.safecac.bridge</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/safecac-bridge</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+</dict>
+</plist>

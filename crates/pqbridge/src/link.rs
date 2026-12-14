@@ -35,9 +35,9 @@ const PING_EVERY: u32 = 8;
 const REREAD_EVERY: u32 = 2;
 const REREADS: u32 = 20;
 
-/// Keep the bridge linked to the service at `url` for as long as it runs,
-/// reconnecting when the connection drops.
-pub fn spawn(bridge: Arc<Bridge>, url: String) {
+/// Keep the bridge linked to the service at `url` until the returned task is
+/// aborted, reconnecting when the connection drops.
+pub fn spawn(bridge: Arc<Bridge>, url: String) -> tokio::task::JoinHandle<()> {
     let mut id = [0u8; 16];
     getrandom::fill(&mut id).expect("operating system randomness");
     let id = hex::encode(id);
@@ -58,7 +58,7 @@ pub fn spawn(bridge: Arc<Bridge>, url: String) {
             tokio::time::sleep(wait).await;
             wait = (wait * 2).min(Duration::from_secs(30));
         }
-    });
+    })
 }
 
 /// One connection: say who this bridge is, report its cards, take codes.

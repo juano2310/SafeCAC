@@ -1,0 +1,14 @@
+#!/bin/sh
+# Start the SafeCAC bridge for the user signed in now. launchd starts it for
+# everyone else when they sign in (/Library/LaunchAgents/com.safecac.bridge.plist).
+agent=/Library/LaunchAgents/com.safecac.bridge.plist
+user=$(stat -f %Su /dev/console 2>/dev/null)
+case "$user" in "" | root | loginwindow) exit 0 ;; esac
+uid=$(id -u "$user") || exit 0
+# A bridge from an earlier install stops, and the new one starts.
+launchctl bootout "gui/$uid/com.safecac.bridge" 2>/dev/null
+for _ in 1 2 3; do
+  launchctl bootstrap "gui/$uid" "$agent" 2>/dev/null && exit 0
+  sleep 1
+done
+exit 0

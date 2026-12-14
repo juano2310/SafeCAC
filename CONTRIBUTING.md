@@ -14,7 +14,7 @@ Security problems never go in a public issue: see [SECURITY.md](SECURITY.md).
 
 ## Build and test
 
-You need Rust and a C compiler. With rustup, cargo uses the version in `rust-toolchain.toml`, the one CI tests, so clippy and rustfmt match CI; any Rust from 1.85 builds the code. On Linux, also `libpcsclite-dev`, and `pcscd` to use a reader.
+You need Rust and a C compiler. With rustup, cargo uses the version in `rust-toolchain.toml`, the one CI tests, so clippy and rustfmt match CI; any Rust from 1.89 builds the code. On Linux, also `libpcsclite-dev`, and `pcscd` to use a reader.
 
 ```bash
 cargo build --workspace

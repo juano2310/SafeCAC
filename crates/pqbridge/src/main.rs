@@ -1,16 +1,22 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
+use pqbridge::background::{self, LogSwitch};
 use pqbridge::hosted::{self, Enrollment};
 use pqbridge::{ApduMode, Bridge, BridgeConfig, CardReader};
 
 /// SafeCAC bridge: sign in from a browser with the card.
+///
+/// The installers run a bridge in the background, safecac-bridge, from the
+/// moment you sign in to the computer; the commands control it. The options
+/// run a bridge here instead, for as long as this window is open.
 #[derive(Parser)]
-#[command(version)]
+#[command(version = pqbridge::VERSION, args_conflicts_with_subcommands = true)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Background>,
     /// Loopback address for the browser. The SSO URL registered with the
     /// service provider is http://<this>/saml/sso. Default 127.0.0.1:7443,
     /// or the address a hosted service names.
@@ -74,6 +80,26 @@ struct Args {
     intermediate: Vec<PathBuf>,
 }
 
+/// The bridge that runs in the background (docs/bridge.md).
+#[derive(Subcommand)]
+enum Background {
+    /// Start the background bridge, unless it runs. It also starts each time
+    /// you sign in to the computer.
+    Start,
+    /// Stop the background bridge until it is started again or you next sign
+    /// in.
+    Stop,
+    /// The background bridge's log: on, off, or follow (on, showing new lines
+    /// as they come). With nothing, whether it is on and where it is.
+    Logs {
+        #[arg(value_enum)]
+        switch: Option<LogSwitch>,
+    },
+    /// The hosted service the background bridge connects to: an address, or
+    /// "default" for https://try.safecac.com. With nothing, the one it uses.
+    Service { url: Option<String> },
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Apdu {
     Auto,
@@ -111,6 +137,13 @@ fn certs(path: &Path) -> Result<Vec<pqpki::Certificate>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    match &args.command {
+        Some(Background::Start) => return background::start(),
+        Some(Background::Stop) => return background::stop(),
+        Some(Background::Logs { switch }) => return background::logs(*switch),
+        Some(Background::Service { url }) => return background::service(url.as_deref()),
+        None => {}
+    }
     if args.list_readers {
         return list_readers();
     }
@@ -179,41 +212,22 @@ async fn main() -> Result<()> {
 }
 
 /// Listen on `listen`, or say plainly why the bridge cannot: most often
-/// another bridge already runs there, started from the shortcut or a
-/// terminal earlier.
+/// another bridge already runs there, the one in the background or one
+/// started in a terminal earlier.
 async fn listen_on(listen: SocketAddr) -> Result<tokio::net::TcpListener> {
     match tokio::net::TcpListener::bind(listen).await {
         Ok(listener) => Ok(listener),
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            if bridge_at(listen).await {
+            if pqbridge::running_at(listen).await {
                 bail!(
-                    "a SafeCAC bridge is already running at http://{listen}. Use that one, or close its window \
-                     (Ctrl+C) and start this one again."
+                    "a SafeCAC bridge is already running at http://{listen}. Use that one, or stop it (pqbridge stop \
+                     for the one in the background, Ctrl+C in its window for another) and start this one again."
                 );
             }
             bail!("another program is using {listen}, where the bridge listens. Close it, then start the bridge again.")
         }
         Err(e) => Err(e).with_context(|| format!("listening on {listen}")),
     }
-}
-
-/// Whether a SafeCAC bridge answers at `listen`: its answer for a path it
-/// does not serve, which asks nothing of the card.
-async fn bridge_at(listen: SocketAddr) -> bool {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let ask = async {
-        let mut stream = tokio::net::TcpStream::connect(listen).await.ok()?;
-        let request = format!("GET /__pqcac/who HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n");
-        stream.write_all(request.as_bytes()).await.ok()?;
-        let mut answer = Vec::new();
-        stream.take(64 * 1024).read_to_end(&mut answer).await.ok()?;
-        Some(String::from_utf8_lossy(&answer).contains(pqbridge::NOT_FORWARDED))
-    };
-    tokio::time::timeout(Duration::from_secs(2), ask)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(false)
 }
 
 #[cfg(test)]

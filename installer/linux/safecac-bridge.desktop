@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SafeCAC Bridge
+Comment=Connects your card reader to SafeCAC sign-in
+Exec=/usr/bin/safecac-bridge
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

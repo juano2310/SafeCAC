@@ -8,11 +8,11 @@ Try it at [try.safecac.com](https://try.safecac.com/login) with the card in your
 
 ## Install
 
-Installers for Windows, macOS and Debian/Ubuntu are on the [latest release](https://github.com/juano2310/SafeCAC/releases/latest). Each installs the bridge, the PKCS #11 module and, on Windows, the key storage provider, plus a `safecac-bridge` launcher ("SafeCAC Bridge" in the Windows Start menu). The installers are not code-signed yet.
+Installers for Windows, macOS and Debian/Ubuntu are on the [latest release](https://github.com/juano2310/SafeCAC/releases/latest). Each installs the bridge, the PKCS #11 module and, on Windows, the key storage provider. The bridge then runs in the background, as `safecac-bridge`, from each time you sign in to the computer; `pqbridge logs on` turns on its log ([docs/bridge.md](docs/bridge.md)). The release notes say whether a release's installers are code-signed ([docs/releasing.md](docs/releasing.md)).
 
 ## Build
 
-You need Rust and a C compiler (aws-lc-rs builds AWS-LC). With rustup, cargo uses the version in `rust-toolchain.toml`, the one CI tests; any Rust from 1.85 builds the code. On Linux, install the PC/SC headers (`libpcsclite-dev`) and, to use a reader, `pcscd`.
+You need Rust and a C compiler (aws-lc-rs builds AWS-LC). With rustup, cargo uses the version in `rust-toolchain.toml`, the one CI tests; any Rust from 1.89 builds the code. On Linux, install the PC/SC headers (`libpcsclite-dev`) and, to use a reader, `pcscd`.
 
 ```bash
 cargo build --release
@@ -40,7 +40,7 @@ Open https://try.safecac.com/login, choose "connect your card reader", then "Sig
 | `pqpiv-sim` | `pqpiv-sim` | The simulated card, with a state file |
 | `pqpki` | `pqpki` | Test PKI with an ML-DSA-87 and a classical hierarchy: `init`, `enroll`, `certify` (another maker's card), `show` |
 | `pqtls` | | rustls with ML-DSA-87 signers and verifiers, and card-held classical keys, in CNSA 2.0 settings |
-| `pqbridge` | `pqbridge` | The browser bridge: does the post-quantum TLS 1.3 handshake for the browser, signed by the card |
+| `pqbridge` | `pqbridge`, `safecac-bridge` | The browser bridge: does the post-quantum TLS 1.3 handshake for the browser, signed by the card. `safecac-bridge` keeps it running in the background ([docs/bridge.md](docs/bridge.md)) |
 | `pqpkcs11` | `libpqpkcs11` | PKCS #11 3.2 module: classical keys on any PIV card, ML-DSA-87 and ML-KEM-1024 on SafeCAC cards |
 | `pqksp` | `pqksp.dll`, `pqksp-setup` | Windows CNG key storage provider for the same cards ([docs/windows.md](docs/windows.md)) |
 | `pqui` | | The bridge's pages |

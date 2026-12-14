@@ -26,6 +26,7 @@
 #![forbid(unsafe_code)]
 
 mod card;
+mod logging;
 mod pages;
 
 use std::collections::HashMap;
@@ -55,6 +56,7 @@ pub use card::{
     choose_reader, pcsc_readers, CardError, CardReader, CardSession, CardSigner, ClassicalCardSigner, Inventory,
     SignInKey,
 };
+pub use logging::{log_file, quiet_terminal};
 pub use pages::certificate_dialog;
 pub use pqpiv_host::ApduMode;
 
@@ -63,9 +65,29 @@ const MAX_PENDING: usize = 32;
 const MAX_BODY: usize = 64 * 1024;
 const MAX_UPSTREAM_BODY: usize = 1024 * 1024;
 
+/// The version: the release tag the build was made for (`SAFECAC_VERSION`
+/// when it was built), or the crate's.
+pub const VERSION: &str = match option_env!("SAFECAC_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+/// A log line, with the time: on the terminal, and in the log file while
+/// the background bridge's log is on.
 pub fn log(message: std::fmt::Arguments<'_>) {
+    logging::write(&stamped(message), true);
+}
+
+/// A line for the log file only, such as each request the bridge answers.
+pub fn detail(message: std::fmt::Arguments<'_>) {
+    if logging::to_file() {
+        logging::write(&stamped(message), false);
+    }
+}
+
+fn stamped(message: std::fmt::Arguments<'_>) -> String {
     let now = time::OffsetDateTime::now_utc();
-    eprintln!(
+    format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z {message}",
         now.year(),
         now.month() as u8,
@@ -73,13 +95,18 @@ pub fn log(message: std::fmt::Arguments<'_>) {
         now.hour(),
         now.minute(),
         now.second()
-    );
+    )
 }
 
 macro_rules! log {
     ($($arg:tt)*) => { $crate::log(format_args!($($arg)*)) };
 }
 
+macro_rules! detail {
+    ($($arg:tt)*) => { $crate::detail(format_args!($($arg)*)) };
+}
+
+pub mod background;
 pub mod hosted;
 pub mod link;
 pub mod net;
@@ -136,6 +163,8 @@ pub struct Bridge {
     link: Mutex<Option<(String, String)>>,
     /// The hosted service's link page, when the bridge has one.
     link_page: Mutex<Option<String>>,
+    /// The task that keeps the link up.
+    link_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 /// What came back from the identity provider.
@@ -165,6 +194,7 @@ impl Bridge {
             flow: tokio::sync::Mutex::new(()),
             link: Mutex::new(None),
             link_page: Mutex::new(None),
+            link_task: Mutex::new(None),
         }))
     }
 
@@ -172,7 +202,18 @@ impl Bridge {
     /// `link_url`, and send browsers to `link_page` to link them.
     pub fn link_to(self: &Arc<Self>, link_url: String, link_page: String) {
         *self.link_page.lock().expect("link lock") = Some(link_page);
-        link::spawn(self.clone(), link_url);
+        let task = link::spawn(self.clone(), link_url);
+        if let Some(old) = self.link_task.lock().expect("link lock").replace(task) {
+            old.abort();
+        }
+    }
+
+    /// End the link to the hosted service, if there is one.
+    pub fn unlink(&self) {
+        if let Some(task) = self.link_task.lock().expect("link lock").take() {
+            task.abort();
+        }
+        self.set_link_code(None);
     }
 
     fn set_link_code(&self, code: Option<String>) {
@@ -190,6 +231,7 @@ impl Bridge {
             .fallback(|| async { pages::page(StatusCode::NOT_FOUND, "Not found", NOT_FORWARDED, None) })
             .layer(DefaultBodyLimit::max(MAX_BODY))
             .layer(middleware::from_fn_with_state(self.clone(), check_host))
+            .layer(middleware::from_fn(record))
             .with_state(self.clone())
     }
 
@@ -337,6 +379,42 @@ where
         body,
         tls: described,
     })
+}
+
+/// Each request and what it got, in the log file while it is on: the path
+/// only, never the query, which carries the sign-in request.
+async fn record(request: Request, next: Next) -> Response {
+    if !logging::to_file() {
+        return next.run(request).await;
+    }
+    let (method, path) = (request.method().clone(), request.uri().path().to_owned());
+    let started = Instant::now();
+    let response = next.run(request).await;
+    detail!(
+        "bridge: {method} {path} answered {} in {} ms",
+        response.status().as_u16(),
+        started.elapsed().as_millis()
+    );
+    response
+}
+
+/// Whether a SafeCAC bridge answers at `listen`: its answer for a path it
+/// does not serve, which asks nothing of the card.
+pub async fn running_at(listen: SocketAddr) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ask = async {
+        let mut stream = TcpStream::connect(listen).await.ok()?;
+        let request = format!("GET /__pqcac/who HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let mut answer = Vec::new();
+        stream.take(64 * 1024).read_to_end(&mut answer).await.ok()?;
+        Some(String::from_utf8_lossy(&answer).contains(NOT_FORWARDED))
+    };
+    tokio::time::timeout(Duration::from_secs(2), ask)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
 }
 
 async fn check_host(State(bridge): State<Arc<Bridge>>, request: Request, next: Next) -> Response {

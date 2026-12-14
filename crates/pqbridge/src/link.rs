@@ -46,17 +46,28 @@ pub fn spawn(bridge: Arc<Bridge>, url: String) -> tokio::task::JoinHandle<()> {
         loop {
             let started = std::time::Instant::now();
             let ended = run(&bridge, &url, &id).await;
-            // A link that was up a while (the service ends long connections)
-            // reconnects at once; one that keeps failing waits longer each time.
-            if ended.is_ok() || started.elapsed() > Duration::from_secs(30) {
-                wait = Duration::from_secs(1);
-            }
-            if let Err(e) = ended {
-                log!("link: {e:#}; trying again in {}s", wait.as_secs());
-            }
             bridge.set_link_code(None);
-            tokio::time::sleep(wait).await;
-            wait = (wait * 2).min(Duration::from_secs(30));
+            wait = if started.elapsed() > Duration::from_secs(30) {
+                // Up a while: the service ended it, as Cloud Run ends every
+                // request after a few minutes. Back at once.
+                Duration::ZERO
+            } else if ended.is_ok() {
+                Duration::from_secs(1)
+            } else {
+                // Failing: longer each time.
+                wait
+            };
+            match ended {
+                Err(e) if wait.is_zero() => log!("link: {e:#}; connecting again"),
+                Err(e) => log!("link: {e:#}; trying again in {}s", wait.as_secs()),
+                Ok(()) => {}
+            }
+            // A browser waiting at /__pqcac/link cuts the wait short.
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = bridge.link_wake.notified() => {}
+            }
+            wait = (wait * 2).clamp(Duration::from_secs(1), Duration::from_secs(30));
         }
     })
 }

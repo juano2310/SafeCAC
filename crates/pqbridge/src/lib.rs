@@ -165,6 +165,9 @@ pub struct Bridge {
     link_page: Mutex<Option<String>>,
     /// The task that keeps the link up.
     link_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Wakes that task from its wait between tries, for a browser waiting at
+    /// `/__pqcac/link`.
+    link_wake: tokio::sync::Notify,
 }
 
 /// What came back from the identity provider.
@@ -195,6 +198,7 @@ impl Bridge {
             link: Mutex::new(None),
             link_page: Mutex::new(None),
             link_task: Mutex::new(None),
+            link_wake: tokio::sync::Notify::new(),
         }))
     }
 
@@ -459,26 +463,56 @@ struct LinkTo {
 }
 
 async fn link_browser(State(bridge): State<Arc<Bridge>>, Query(to): Query<LinkTo>) -> Response {
-    let link = bridge.link.lock().expect("link lock").clone();
     // Only a word the service knows goes on, never a free address.
     let to = if to.to == "check" { "&to=check" } else { "" };
-    match link {
-        Some((page, code)) => (
-            StatusCode::SEE_OTHER,
-            [
-                (header::LOCATION, format!("{page}?code={code}{to}")),
-                (header::CACHE_CONTROL, "no-store".to_owned()),
-            ],
-        )
-            .into_response(),
-        None => pages::page(
+    let Some(service) = bridge.link_page.lock().expect("link lock").clone() else {
+        return pages::page(
             StatusCode::SERVICE_UNAVAILABLE,
             "Not connected",
             "The bridge is not connected to a hosted service. Start it with --hosted, wait for it to connect, then try again.",
             Some("not_linked"),
-        ),
+        );
+    };
+    // The link is down for a moment whenever the service ends the connection
+    // or restarts: have it try again at once, and wait for its next code.
+    let deadline = Instant::now() + LINK_WAIT;
+    loop {
+        let link = bridge.link.lock().expect("link lock").clone();
+        if let Some((page, code)) = link {
+            return (
+                StatusCode::SEE_OTHER,
+                [
+                    (header::LOCATION, format!("{page}?code={code}{to}")),
+                    (header::CACHE_CONTROL, "no-store".to_owned()),
+                ],
+            )
+                .into_response();
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        bridge.link_wake.notify_one();
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    let host = net::Url::parse(&service).map_or(service, |url| url.host);
+    pages::page(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Not connected",
+        &format!(
+            "The bridge cannot reach {host} right now. It keeps trying: check this computer's internet connection, then try again."
+        ),
+        Some("not_linked"),
+    )
 }
+
+/// How long `/__pqcac/link` waits for the link to the hosted service to come
+/// back. It is down for a moment whenever the service ends the connection,
+/// as Cloud Run does to every request after a few minutes, or restarts.
+const LINK_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(1)
+} else {
+    Duration::from_secs(10)
+};
 
 /// Take `name=value` out of a path and query, for a parameter meant for the
 /// bridge and not the identity provider.
@@ -814,7 +848,71 @@ pub fn passthrough(upstream: Upstream) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::take_parameter;
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A bridge on a free port whose link page, if any, is at `service`.
+    async fn bridge(service: Option<&str>) -> (Arc<Bridge>, SocketAddr) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listen = listener.local_addr().unwrap();
+        let config = BridgeConfig {
+            card: CardReader::Simulator("127.0.0.1:9".into()),
+            apdu: ApduMode::Auto,
+            idp_addr: "127.0.0.1:9".into(),
+            idp_name: "idp.test".into(),
+            anchors: Vec::new(),
+            intermediates: Vec::new(),
+        };
+        let bridge = Bridge::new(config, listen).unwrap();
+        *bridge.link_page.lock().unwrap() = service.map(str::to_owned);
+        tokio::spawn(bridge.clone().serve(listener));
+        (bridge, listen)
+    }
+
+    async fn get(listen: SocketAddr, path: &str) -> String {
+        let mut stream = TcpStream::connect(listen).await.unwrap();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response.to_ascii_lowercase()
+    }
+
+    #[tokio::test]
+    async fn a_browser_waits_while_the_link_comes_back() {
+        let (bridge, listen) = bridge(Some("https://service.test/login/link")).await;
+        let later = bridge.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            later.set_link_code(Some("c0de".into()));
+        });
+        let response = get(listen, "/__pqcac/link?to=check").await;
+        assert!(response.starts_with("http/1.1 303"), "{response}");
+        assert!(
+            response.contains("location: https://service.test/login/link?code=c0de&to=check\r\n"),
+            "{response}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_link_that_stays_down_names_the_service() {
+        let (_bridge, listen) = bridge(Some("https://service.test/login/link")).await;
+        let started = Instant::now();
+        let response = get(listen, "/__pqcac/link").await;
+        assert!(started.elapsed() >= LINK_WAIT, "it waits for the link first");
+        assert!(response.starts_with("http/1.1 503"), "{response}");
+        assert!(response.contains("cannot reach service.test right now"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn a_bridge_without_a_service_says_so_at_once() {
+        let (_bridge, listen) = bridge(None).await;
+        let started = Instant::now();
+        let response = get(listen, "/__pqcac/link").await;
+        assert!(started.elapsed() < LINK_WAIT);
+        assert!(response.starts_with("http/1.1 503"), "{response}");
+        assert!(response.contains("start it with --hosted"), "{response}");
+    }
 
     #[test]
     fn a_bridge_parameter_comes_out_of_the_query() {

@@ -158,9 +158,12 @@ a.fox-button { text-decoration: none; }
 .pq-warn__kicker { color: var(--fox-alert); }
 .pq-warn__title { margin: 0; overflow-wrap: anywhere; }
 .pq-warn__words .fox-body { color: var(--fox-muted); }
+.pq-warn__words a { color: var(--fox-text); }
 /* The same over a card that holds up: the sign and the rule in the ok ink. */
 .pq-warn--ok { border-color: var(--fox-ok); }
 .pq-warn--ok .pq-warn__sign, .pq-warn--ok .pq-warn__kicker { color: var(--fox-ok); }
+/* One under another: a warning, then what is protected all the same. */
+.pq-warn + .pq-warn { margin-top: 0; }
 .pq-stat__value--small { font-size: 28px; letter-spacing: -0.6px; }
 .pq-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); border-bottom: var(--fox-hairline) solid var(--fox-line); }
 .pq-tile { display: flex; flex-direction: column; gap: var(--fox-space-2); padding: var(--fox-space-5); border-right: var(--fox-hairline) solid var(--fox-line); border-top: var(--fox-hairline) solid var(--fox-line); }

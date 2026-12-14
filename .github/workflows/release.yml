@@ -156,22 +156,67 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$CERTIFICATES" | base64 --decode >"$RUNNER_TEMP/signing.p12"
-          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -f pkcs12 -P "$CERTIFICATES_PASSWORD" \
-            -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
-          rm "$RUNNER_TEMP/signing.p12"
+          echo "MACOS_KEYCHAIN=$keychain" >>"$GITHUB_ENV"
+
+          echo "Importing the Developer ID certificates"
+          p12="$RUNNER_TEMP/signing.p12"
+          if ! printf '%s' "$CERTIFICATES" | tr -d '[:space:]' | base64 --decode >"$p12" || [ ! -s "$p12" ]; then
+            echo "::error::MACOS_CERTIFICATES_P12 is not a .p12 file in base64 (base64 -i SafeCAC.p12 | pbcopy)"
+            exit 1
+          fi
+          if ! security import "$p12" -k "$keychain" -f pkcs12 -P "$CERTIFICATES_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild; then
+            echo "::error::The .p12 did not open: MACOS_CERTIFICATES_PASSWORD must be its export password, and MACOS_CERTIFICATES_P12 the whole file in base64"
+            exit 1
+          fi
+          rm "$p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          # codesign and pkgbuild find identities through the search list.
-          read -r -a others < <(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
-          security list-keychains -d user -s "$keychain" "${others[@]}"
+
+          # codesign and pkgbuild look for identities through the search list,
+          # so this keychain goes first. Line by line: read fails on input that
+          # does not end in a newline, and bash -e then stops the step silently.
+          search=("$keychain")
+          while read -r line; do
+            line=${line#\"}
+            search+=("${line%\"}")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${search[@]}"
+
+          # The exact identities: codesign takes the hash, pkgbuild the name.
           security find-identity -v "$keychain"
+          application='' installer=''
+          while read -r _ hash name; do
+            name=${name#\"}
+            name=${name%\"}
+            case "$name" in
+              "Developer ID Application: "*) application=${application:-$hash} ;;
+              "Developer ID Installer: "*) installer=${installer:-$name} ;;
+            esac
+          done < <(security find-identity -v "$keychain")
+          if [ -z "$application" ] || [ -z "$installer" ]; then
+            security find-identity "$keychain"
+            echo "::error::MACOS_CERTIFICATES_P12 needs both Developer ID certificates, Application and Installer, each with its private key"
+            exit 1
+          fi
+
+          echo "Checking the notary key with Apple"
+          key_id=$(printf '%s' "$NOTARY_KEY_ID" | tr -d '[:space:]')
+          issuer=$(printf '%s' "$NOTARY_ISSUER_ID" | tr -d '[:space:]')
           printf '%s\n' "$NOTARY_KEY_P8" >"$RUNNER_TEMP/notary.p8"
+          if ! grep -q 'BEGIN PRIVATE KEY' "$RUNNER_TEMP/notary.p8"; then
+            echo "::error::NOTARY_KEY_P8 must be the whole text of the .p8 file, from its BEGIN line to its END line"
+            exit 1
+          fi
+          if ! xcrun notarytool history --key "$RUNNER_TEMP/notary.p8" --key-id "$key_id" --issuer "$issuer" >/dev/null; then
+            echo "::error::Apple refused the notary key: check NOTARY_KEY_P8, NOTARY_KEY_ID and NOTARY_ISSUER_ID (a team key with the Developer role)"
+            exit 1
+          fi
           {
-            echo "MACOS_KEYCHAIN=$keychain"
-            echo "MACOS_INSTALLER_IDENTITY=Developer ID Installer"
+            echo "MACOS_SIGN_IDENTITY=$application"
+            echo "MACOS_INSTALLER_IDENTITY=$installer"
             echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8"
-            echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
-            echo "NOTARY_ISSUER=$NOTARY_ISSUER_ID"
+            echo "NOTARY_KEY_ID=$key_id"
+            echo "NOTARY_ISSUER=$issuer"
           } >>"$GITHUB_ENV"
       - name: Sign the programs, macOS
         if: runner.os == 'macOS' && env.MACOS_SIGNING == 'true'
@@ -234,7 +279,7 @@ jobs:
         shell: bash
         run: |
           if [ -n "${MACOS_KEYCHAIN:-}" ]; then security delete-keychain "$MACOS_KEYCHAIN" || true; fi
-          rm -f "$RUNNER_TEMP/notary.p8"
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"
 
   # The macOS token driver has not been built before this workflow. It runs
   # beside the release and never holds it back: if it fails, the release goes

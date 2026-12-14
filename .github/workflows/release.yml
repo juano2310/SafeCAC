@@ -8,6 +8,9 @@
 #   - Actions > Release > Run workflow. Leave the version empty for
 #     v0.1.<run number>, or type one such as v0.2.0.
 #   - Push a tag: git tag v0.2.0 && git push origin v0.2.0
+#
+# The macOS and Windows programs and installers are signed when the signing
+# secrets are set (docs/releasing.md); without them they are built unsigned.
 name: Release
 
 on:
@@ -94,6 +97,12 @@ jobs:
 
   build:
     needs: [version, test, licenses]
+    # Azure trusts this repository's release environment to sign (an OIDC
+    # federated credential), so no Windows signing key is stored here.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -106,6 +115,9 @@ jobs:
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      MACOS_SIGNING: ${{ secrets.MACOS_CERTIFICATES_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
+      WINDOWS_SIGNING: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Rust, at the version in rust-toolchain.toml
@@ -120,10 +132,76 @@ jobs:
           sudo apt-get install -y --no-install-recommends libpcsclite-dev
       - name: Build
         shell: bash
+        env:
+          # pqbridge --version and the bridge's log name the release.
+          SAFECAC_VERSION: ${{ needs.version.outputs.tag }}
         run: |
           packages=(-p pqpiv-sim -p pqbridge -p pqpki -p pqpkcs11)
           if [ "$RUNNER_OS" = Windows ]; then packages+=(-p pqksp); fi
           cargo build --release --locked "${packages[@]}"
+      # macOS: the Developer ID certificates in a keychain of this run's own,
+      # and the notary key, for scripts/sign_macos.sh.
+      - name: Signing keychain, macOS
+        if: runner.os == 'macOS' && env.MACOS_SIGNING == 'true'
+        shell: bash
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATES" | base64 --decode >"$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -f pkcs12 -P "$CERTIFICATES_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # codesign and pkgbuild find identities through the search list.
+          read -r -a others < <(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
+          security list-keychains -d user -s "$keychain" "${others[@]}"
+          security find-identity -v "$keychain"
+          printf '%s\n' "$NOTARY_KEY_P8" >"$RUNNER_TEMP/notary.p8"
+          {
+            echo "MACOS_KEYCHAIN=$keychain"
+            echo "MACOS_INSTALLER_IDENTITY=Developer ID Installer"
+            echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "NOTARY_ISSUER=$NOTARY_ISSUER_ID"
+          } >>"$GITHUB_ENV"
+      - name: Sign the programs, macOS
+        if: runner.os == 'macOS' && env.MACOS_SIGNING == 'true'
+        shell: bash
+        run: |
+          bash scripts/sign_macos.sh code target/release/pqpiv-sim target/release/pqbridge \
+            target/release/safecac-bridge target/release/pqpki target/release/libpqpkcs11.dylib
+          echo "SAFECAC_SIGNED=1" >>"$GITHUB_ENV"
+      - name: Azure sign-in, Windows
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the programs, Windows
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          SAFECAC_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          SAFECAC_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          SAFECAC_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          $files = 'pqpiv-sim.exe', 'pqbridge.exe', 'safecac-bridge.exe', 'pqpki.exe', 'pqpkcs11.dll', 'pqksp.dll',
+            'pqksp-setup.exe' | ForEach-Object { "target/release/$_" }
+          ./scripts/windows/sign.ps1 @files
+          # The installer step signs Setup and its uninstaller the same way.
+          "SAFECAC_SIGNED=1", "SAFECAC_SIGNING_ENDPOINT=$env:SAFECAC_SIGNING_ENDPOINT",
+            "SAFECAC_SIGNING_ACCOUNT=$env:SAFECAC_SIGNING_ACCOUNT", "SAFECAC_SIGNING_PROFILE=$env:SAFECAC_SIGNING_PROFILE" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: actions/download-artifact@v8
         with:
           name: licenses
@@ -151,6 +229,12 @@ jobs:
             ${{ steps.installer.outputs.file }}
           if-no-files-found: error
           retention-days: 7
+      - name: Remove the signing keychain, macOS
+        if: always() && runner.os == 'macOS' && env.MACOS_SIGNING == 'true'
+        shell: bash
+        run: |
+          if [ -n "${MACOS_KEYCHAIN:-}" ]; then security delete-keychain "$MACOS_KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/notary.p8"
 
   # The macOS token driver has not been built before this workflow. It runs
   # beside the release and never holds it back: if it fails, the release goes
@@ -206,22 +290,31 @@ jobs:
         env:
           TAG: ${{ needs.version.outputs.tag }}
           DRIVER: ${{ needs.macos-driver.result }}
+          # As the build job decides (repository secrets: docs/releasing.md).
+          MAC_SIGNED: ${{ secrets.MACOS_CERTIFICATES_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
+          WINDOWS_SIGNED: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_ACCOUNT != '' }}
         run: |
           cd dist
           sha256sum safecac-* safecac_* SafeCAC-* >SHA256SUMS.txt
           cd ..
           previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)"
+          case "$MAC_SIGNED/$WINDOWS_SIGNED" in
+            true/true) signing="The Windows and macOS programs and installers are signed, and Apple has notarized the macOS installer." ;;
+            true/*) signing="The macOS programs and installer are signed and notarized. The Windows ones are not signed yet: SmartScreen asks before running them." ;;
+            */true) signing="The Windows programs and installer are signed. The macOS ones are not signed yet: Gatekeeper asks before opening them." ;;
+            *) signing="The binaries and installers are not code-signed yet: Windows SmartScreen and macOS Gatekeeper ask before running them." ;;
+          esac
           {
-            echo "SafeCAC $TAG. The binaries and installers are not code-signed yet: Windows SmartScreen and macOS Gatekeeper ask before running them."
+            echo "SafeCAC $TAG. $signing"
             echo
             echo "| File | What it is |"
             echo "|---|---|"
-            echo "| \`safecac-$TAG-linux-x86_64.tar.gz\` | Simulator, bridge, PKI tools and the PKCS #11 module (\`libpqpkcs11.so\`) |"
+            echo "| \`safecac-$TAG-linux-x86_64.tar.gz\` | Simulator, bridge (\`pqbridge\`, \`safecac-bridge\`), PKI tools and the PKCS #11 module (\`libpqpkcs11.so\`) |"
             echo "| \`safecac-$TAG-windows-x86_64.zip\` | The same tools, \`pqpkcs11.dll\`, and the CNG key storage provider (\`pqksp.dll\`, \`pqksp-setup.exe\`) |"
             echo "| \`safecac-$TAG-macos-arm64.tar.gz\` | The same tools and \`libpqpkcs11.dylib\` |"
-            echo "| \`SafeCAC-Setup-windows-x64.exe\` | Windows installer: the bridge, the PKCS #11 module and the key storage provider, registered |"
-            echo "| \`SafeCAC-macos-arm64.pkg\` | macOS installer: the bridge and the PKCS #11 module in /usr/local |"
-            echo "| \`safecac_amd64.deb\` | Debian and Ubuntu package: the bridge and the PKCS #11 module |"
+            echo "| \`SafeCAC-Setup-windows-x64.exe\` | Windows installer: the bridge, which then runs in the background from each sign-in, the PKCS #11 module and the key storage provider, registered |"
+            echo "| \`SafeCAC-macos-arm64.pkg\` | macOS installer: the bridge, which then runs in the background from each sign-in, and the PKCS #11 module in /usr/local |"
+            echo "| \`safecac_amd64.deb\` | Debian and Ubuntu package: the bridge, which then runs in the background from each desktop sign-in, and the PKCS #11 module |"
             if [ "$DRIVER" = success ]; then
               echo "| \`safecac-$TAG-macos-token-driver-unsigned.zip\` | The CryptoTokenKit token driver app, unsigned |"
             fi

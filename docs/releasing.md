@@ -8,10 +8,10 @@ All secrets are repository secrets: Settings, Secrets and variables, Actions, Ne
 
 | | Programs and libraries | Installer |
 |---|---|---|
-| macOS | `pqbridge`, `safecac-bridge`, `pqpki`, `pqpiv-sim`, `libpqpkcs11.dylib`: Developer ID Application, hardened runtime, secure timestamp | `SafeCAC-macos-arm64.pkg`: Developer ID Installer, notarized, ticket stapled |
+| macOS | `pqbridge`, `safecac-bridge`, `pqpki`, `pqpiv-sim`, `libpqpkcs11.dylib`, and the token driver `SafeCAC.app` and its extension with their sandbox entitlements: Developer ID Application, hardened runtime, secure timestamp | `SafeCAC-macos-arm64.pkg`: Developer ID Installer, notarized, ticket stapled. `SafeCAC.app`, in `safecac-VERSION-macos-token-driver.zip`: notarized, ticket stapled |
 | Windows | `pqbridge.exe`, `safecac-bridge.exe`, `pqpki.exe`, `pqpiv-sim.exe`, `pqpkcs11.dll`, `pqksp.dll`, `pqksp-setup.exe`: Authenticode, SHA-256, timestamped | `SafeCAC-Setup-windows-x64.exe` and the uninstaller it installs |
 
-The programs in the archives are the same signed files. On macOS, notarizing the package also covers the programs inside it, so Gatekeeper finds them notarized when it checks online. The macOS token driver (`platform/macos`) is still built unsigned.
+The programs in the archives are the same signed files. On macOS, notarizing the package also covers the programs inside it, so Gatekeeper finds them notarized when it checks online. Without the Apple secrets, the token driver (`platform/macos`) comes unsigned, as `safecac-VERSION-macos-token-driver-unsigned.zip`.
 
 ## macOS: Developer ID and notarization
 
@@ -45,6 +45,15 @@ cargo install --locked cargo-about --version 0.9.3 --features cli
 cargo about generate --workspace --locked about.hbs -o THIRD-PARTY-LICENSES.md
 MACOS_INSTALLER_IDENTITY="Developer ID Installer" NOTARY_PROFILE=safecac scripts/build_installer.sh v0.0.0 macos-arm64
 spctl --assess --type install --verbose dist/SafeCAC-macos-arm64.pkg
+```
+
+The token driver, built as in [macos.md](macos.md) without a team (`CODE_SIGNING_ALLOWED=NO`), is signed and notarized the same way:
+
+```bash
+cd platform/macos
+../../scripts/sign_macos.sh app build/Build/Products/Release/SafeCAC.app SafeCACTokenApp/SafeCACTokenApp.entitlements \
+  SafeCACToken.appex=SafeCACToken/SafeCACToken.entitlements
+NOTARY_PROFILE=safecac ../../scripts/sign_macos.sh notarize build/Build/Products/Release/SafeCAC.app
 ```
 
 If your keychain holds more than one Developer ID certificate of a kind, give its full name in `MACOS_SIGN_IDENTITY` or `MACOS_INSTALLER_IDENTITY`, such as "Developer ID Application: Your Name (TEAMID)".

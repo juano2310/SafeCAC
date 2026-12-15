@@ -1,6 +1,6 @@
 # SafeCAC on macOS
 
-**Status: written without a Mac, not yet built or run.** No Swift toolchain could be installed where this was written: Ubuntu 24.04's apt has no Swift package, pip has none, and Nix could not reach its binary cache. The DEFLATE decoder was checked against zlib through a line-by-line Python copy (1,500 round trips, 3,000 corrupted streams, every truncation), the test vectors and expected APDUs were worked out the same way, and the plists and `project.yml` were parsed. Nothing else has been compiled. The first build on a Mac may need small fixes.
+**Status: built, tested and signed by the Release workflow; not yet run with a card on a Mac.** Each release builds the app on macOS, runs PIVKit's tests, and signs and notarizes the app (`safecac-VERSION-macos-token-driver.zip`). It was written without a Mac: the DEFLATE decoder was checked against zlib through a line-by-line Python copy (1,500 round trips, 3,000 corrupted streams, every truncation), and the test vectors and expected APDUs were worked out the same way.
 
 ## What this driver is
 
@@ -90,7 +90,7 @@ The app is then `build/Build/Products/Release/SafeCAC.app`. Regenerating the pro
 
 ## Install and enable
 
-1. Copy `SafeCAC.app` to `/Applications` and open it once. That registers the extension for your user. You can quit the app; the driver works without it.
+1. Get `SafeCAC.app`: unzip `safecac-VERSION-macos-token-driver.zip` from the [latest release](https://github.com/juano2310/SafeCAC/releases/latest), which is signed and notarized, or build it as above. Copy it to `/Applications` and open it once. That registers the extension for your user. You can quit the app; the driver works without it.
 2. Check that macOS has it:
 
    ```sh
@@ -175,12 +175,12 @@ Only the 9A key is marked suitable for login.
 
 ## What is left
 
-- Build and run it on a Mac, and fix what the compiler finds.
+- Run it with a card on a Mac, and fix what that finds.
 - The SafeCAC card resets the PIN status on every SELECT of the PIV application (`select` in `crates/pqpiv-core/src/app.rs` calls `reset`). SP 800-73 says that selecting the PIV application again "SHALL" leave the security status unchanged. If CryptoTokenKit reselects between the PIN dialog and the operation, macOS would ask for the PIN again. That is a card-side change, outside this branch.
 - Retired key management keys (key references 82 to 95, the key history object) are not read.
 - PIN-pad readers: the PIN comes from the system dialog. Readers that verify the PIN themselves are untested.
 - PIN change and unblock are not offered.
-- Developer ID signing, notarization and an installer package for other Macs.
+- An installer package. Until then the release has the signed, notarized app as a zip.
 - Post-quantum keys through macOS APIs wait on Apple. Until then they go through the PKCS #11 module or direct PIV.
 
 ## Sources

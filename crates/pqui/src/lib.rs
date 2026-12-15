@@ -94,7 +94,7 @@ pub fn screen_with_dialog(title: &str, top: Option<(Tone, &str)>, behind: &str, 
 fn page(title: &str, top: Option<(Tone, &str)>, body: &str, dialog: Option<&str>) -> String {
     let tag = top.map(|(tone, word)| status(tone, word)).unwrap_or_default();
     let screen = format!(
-        "<header class=\"fox-topbar\"><span class=\"fox-wordmark\" role=\"img\" aria-label=\"SafeCAC\">{LOCKUP}</span>{tag}</header>\
+        "<header class=\"fox-topbar\"><a class=\"fox-wordmark\" href=\"https://safecac.com/\" aria-label=\"SafeCAC\">{LOCKUP}</a>{tag}</header>\
 <main class=\"pq-screen\">{body}</main>"
     );
     let content = match dialog {
@@ -377,6 +377,7 @@ mod tests {
         assert!(page.contains("--fox-bg: #0a0a09"));
         assert_eq!(page.matches("<h1").count(), 1);
         assert!(page.contains("aria-label=\"SafeCAC\""));
+        assert!(page.contains(r#"<a class="fox-wordmark" href="https://safecac.com/" aria-label="SafeCAC">"#));
     }
 
     /// The PIN prompt sits over an inert screen, posts the PIN with OK as

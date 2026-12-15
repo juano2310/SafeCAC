@@ -8,6 +8,8 @@ html { background: var(--fox-bg); }
 /* The wordmark: the SafeCAC lockup, 28 high, the name outlined in Bai Jamjuree Bold, CAC in the accent.
    Fox One sets wordmarks in capitals; SafeCAC keeps its mixed case. */
 .fox-wordmark svg { height: 28px; width: auto; display: block; flex: none; }
+/* The wordmark leads to safecac.com, and looks the same as a link. */
+a.fox-wordmark { color: inherit; text-decoration: none; }
 
 /* The accent: Fox One's orange, on filled buttons, with dark lettering. */
 .fox { --fox-accent: #ff6a3d; }
